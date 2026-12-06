@@ -348,6 +348,13 @@ const BusinessProfile = () => {
               </CardContent>
             </Card>
 
+            <Card className="opacity-70">
+              <CardHeader>
+                <CardTitle className="text-lg">Maps address &amp; social profiles <span className="ml-2 rounded bg-muted px-2 py-0.5 text-xs font-medium">Coming soon</span></CardTitle>
+                <CardDescription>Your Google Maps address and social profile links will be used to recognise a business that was already registered through another referral link.</CardDescription>
+              </CardHeader>
+            </Card>
+
             <Button type="submit" className="w-full" disabled={upsert.isPending}>
               {upsert.isPending ? "Saving..." : profile ? "Update Profile" : tr("Create Profile")}
             </Button>
