@@ -47,10 +47,7 @@ export const useActivationStatus = () => {
         n8nRes,
         logsRes,
       ] = await Promise.all([
-        supabase
-          .from("unified_connections" as any)
-          .select("*")
-          .eq("user_id", user!.id),
+        supabase.rpc("my_connections_safe" as any),
         supabase
           .from("inbox_messages")
           .select("id, message_timestamp")

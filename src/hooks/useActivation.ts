@@ -56,7 +56,7 @@ export const useActivation = () => {
       const [profile, kw, ch, kn, msg, au] = await Promise.all([
         supabase.from("business_profiles").select("id,business_name,industry,main_services").eq("user_id", uid).limit(1).maybeSingle(),
         supabase.from("keywords").select("id", { count: "exact", head: true }).eq("user_id", uid),
-        supabase.from("unified_connections").select("id", { count: "exact", head: true }).eq("user_id", uid),
+        supabase.rpc("my_connections_safe" as any),
         supabase.from("knowledge_sources").select("id", { count: "exact", head: true }).eq("user_id", uid),
         supabase.from("inbox_messages").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("direction", "outbound"),
         supabase.from("automation_workflows").select("id", { count: "exact", head: true }).eq("user_id", uid),
@@ -66,7 +66,7 @@ export const useActivation = () => {
         verify_email: !!user?.email_confirmed_at,
         business_profile: !!(p?.business_name && p?.industry && p?.main_services),
         keywords: (kw.count ?? 0) > 0,
-        channel: (ch.count ?? 0) > 0,
+        channel: (((ch as any).data as any[] | null)?.length ?? 0) > 0,
         knowledge: (kn.count ?? 0) > 0,
         first_reply: (msg.count ?? 0) > 0,
         automation: (au.count ?? 0) > 0,
