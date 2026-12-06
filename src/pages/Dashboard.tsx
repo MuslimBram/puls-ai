@@ -29,7 +29,8 @@ import { AdsSpendWidget } from "@/components/dashboard/AdsSpendWidget";
 import { WithdrawalRequestPanel } from "@/components/WithdrawalRequestPanel";
 import { TrialExpiredGate } from "@/components/TrialExpiredGate";
 import { GuidedTour } from "@/components/GuidedTour";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { Button } from "@/components/ui/button";
 import {
   MessageSquare,
@@ -55,15 +56,28 @@ const Dashboard = () => {
   const { roles, isSuperAdmin } = useRolePermissions();
   const isPlatformAdmin = roles.includes("admin") || roles.includes("super_admin");
   const isPlatformOwner = isSuperAdmin;
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { switchWorkspace } = useWorkspace();
+  const focusId = searchParams.get("business");
+  type BusinessRow = { workspace_id: string; name: string | null; business_name: string | null; industry: string | null; created_at: string; my_role: string; member_count: number; lead_count: number; thread_count: number; owner_email: string | null };
   const { data: platformBusinesses = [], isLoading: businessesLoading } = useQuery({
-    queryKey: ["platform-business-directory", roles],
+    queryKey: ["admin-business-overview", roles],
     enabled: isPlatformAdmin,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("platform_business_directory" as any);
+      const { data, error } = await supabase.rpc("admin_business_overview" as any);
       if (error) throw error;
-      return (data ?? []) as Array<{ id: string; workspace_id: string; business_name: string | null; industry: string | null; created_at: string }>;
+      return (data ?? []) as BusinessRow[];
     },
   });
+  // An admin who manages exactly one business goes straight to that business's own dashboard.
+  const singleBusinessId = isPlatformAdmin && !isPlatformOwner && !businessesLoading && platformBusinesses.length === 1 ? platformBusinesses[0].workspace_id : null;
+  const showBusinessDashboard = !isPlatformAdmin || !!focusId || !!singleBusinessId;
+  useEffect(() => {
+    const id = focusId || singleBusinessId;
+    if (isPlatformAdmin && id) switchWorkspace(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId, singleBusinessId, isPlatformAdmin]);
 
   const { data: registrations = [], isLoading: registrationsLoading } = useQuery({
     queryKey: ["platform-registration-directory", roles],
@@ -113,19 +127,19 @@ const Dashboard = () => {
   const unreadCount = (messages ?? []).filter((m) => m.is_unread).length;
   const hasTelegram = (channels ?? []).some((c) => c.channel_type === "telegram" && c.is_enabled);
 
-  if (isPlatformAdmin) {
+  if (!showBusinessDashboard) {
     return (
       <DashboardLayout>
         <div className="space-y-6">
           <div>
             <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
               <Building2 className="h-6 w-6 text-primary" />
-              {isPlatformOwner ? "Platform Businesses" : tr("Assigned Businesses")}
+              {isPlatformOwner ? "Platform Businesses" : tr("My Businesses")}
             </h1>
             <p className="text-sm text-muted-foreground">
               {isPlatformOwner
                 ? "Owner view: all registered businesses and Pulse AI registrations."
-                : tr("Admin view: only businesses explicitly assigned to you. This is not your personal business profile.")}
+                : tr("Admin view: the businesses you own, belong to, or are assigned to. Open one to see its own dashboard.")}
             </p>
             <Button asChild><Link to="/businesses/new"><Building2 className="mr-2 h-4 w-4" />Shto biznes</Link></Button>
           </div>
@@ -142,8 +156,8 @@ const Dashboard = () => {
                 </CardContent>
               </Card>
             ) : (
-              platformBusinesses.map((business: any) => (
-                <Card key={business.id}>
+              platformBusinesses.map((business) => (
+                <Card key={business.workspace_id}>
                   <CardHeader>
                     <CardTitle className="text-base flex items-center gap-2">
                       <Building2 className="h-4 w-4 text-primary" />
@@ -151,10 +165,19 @@ const Dashboard = () => {
                     </CardTitle>
                     <CardDescription>{business.industry || "Industry not configured"}</CardDescription>
                   </CardHeader>
-                  <CardContent className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-muted-foreground">{tr("Workspace support and monitoring")}</span>
-                    <Button asChild size="sm">
-                      <Link to={`/admin/businesses/${business.id}/scan-insights`}>{tr("Open")}</Link>
+                  <CardContent className="space-y-3">
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="rounded-md border border-border p-2"><p className="text-lg font-semibold text-foreground">{business.lead_count}</p><p className="text-[11px] text-muted-foreground">Leads</p></div>
+                      <div className="rounded-md border border-border p-2"><p className="text-lg font-semibold text-foreground">{business.thread_count}</p><p className="text-[11px] text-muted-foreground">Conversations</p></div>
+                      <div className="rounded-md border border-border p-2"><p className="text-lg font-semibold text-foreground">{business.member_count}</p><p className="text-[11px] text-muted-foreground">Members</p></div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <Badge variant="secondary">{business.my_role}</Badge>
+                      <span>Created {new Date(business.created_at).toLocaleDateString()}</span>
+                    </div>
+                    {business.owner_email && <p className="truncate text-xs text-muted-foreground">Owner: {business.owner_email}</p>}
+                    <Button size="sm" className="w-full" onClick={() => { switchWorkspace(business.workspace_id); navigate(`/dashboard?business=${business.workspace_id}`); }}>
+                      {tr("Open")}
                     </Button>
                   </CardContent>
                 </Card>
@@ -217,6 +240,9 @@ const Dashboard = () => {
       <GuidedTour />
       <TrialExpiredGate>
       <h1 className="sr-only">Dashboard — Pulse AI</h1>
+      {isPlatformAdmin && focusId && platformBusinesses.length > 1 && (
+        <Button asChild variant="ghost" size="sm" className="mb-2"><Link to="/dashboard">← {tr("My Businesses")}</Link></Button>
+      )}
       <div className="space-y-6">
         {!isLoading && (
           <>
