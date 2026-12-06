@@ -3,6 +3,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { askAI } from "../_shared/ai-client.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { canAccessWorkspace } from "../_shared/workspace-access.ts";
 
 const CORS={"Access-Control-Allow-Origin":Deno.env.get("ALLOWED_ORIGIN")??"","Access-Control-Allow-Headers":"authorization, content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
 const json=(b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{...CORS,"Content-Type":"application/json"}});
@@ -30,6 +31,7 @@ serve(async(req:Request)=>{
   let body:{agent:string;workspace_id?:string;input?:string;run_all?:boolean};
   try{body=await req.json();}catch{return json({error:"Body invalid"},400);}
   const wsId=body.workspace_id??user.id;
+  if(!(await canAccessWorkspace(sb,user.id,wsId,true))) return json({error:"Forbidden"},403);
   const ctx=await getCtx(sb,wsId);
   const keys=body.run_all||body.agent==="all"?Object.keys(AGENTS):[body.agent];
   if(!body.run_all&&!AGENTS[body.agent]) return json({error:`Agent "${body.agent}" does not exist`,available:Object.keys(AGENTS)},400);
