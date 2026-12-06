@@ -24,7 +24,7 @@ export const useFreelancerPricing = () => {
   const { workspaces } = useWorkspace();
 
   const activeBusinessCount = workspaces.length;
-  const FREELANCER_DISCOUNT_PERCENT = 40;
+  const FREELANCER_DISCOUNT_PERCENT = 0; // no extra freelancer discount; package discounts only
 
   // Check eligibility from DB function
   const eligibilityQuery = useQuery({
@@ -51,7 +51,7 @@ export const useFreelancerPricing = () => {
 
   const pricing = useMemo(() => {
     // Not freelancer or not eligible for discount → full price
-    if (!isFreelancer || !isEligibleForDiscount || activeBusinessCount <= 1) {
+    if (!isFreelancer || !isEligibleForDiscount || activeBusinessCount <= 1 || FREELANCER_DISCOUNT_PERCENT <= 0) {
       return {
         isFreelancer,
         isEligibleForDiscount,

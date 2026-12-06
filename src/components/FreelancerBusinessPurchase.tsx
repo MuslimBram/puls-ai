@@ -26,7 +26,8 @@ const PLAN_LABELS: Record<string, string> = {
   enterprise: "Enterprise",
 };
 
-const FREELANCER_DISCOUNT = 40;
+// Businesses only get the 3/6/12-month package discounts; no extra freelancer discount.
+const FREELANCER_DISCOUNT = 0;
 
 const CHANNEL_TYPES = [
   { value: "instagram", label: "Instagram" },
@@ -129,8 +130,7 @@ export const FreelancerBusinessPurchase = ({ isFreelancer }: FreelancerBusinessP
   const durationMonths = selectedVariant?.durationMonths || 1;
   const durationDiscount = selectedVariant?.discountPercent || 0;
 
-  // Apply 40% discount ONLY if freelancer has 3+ active paid referrals.
-  const effectiveFreelancerDiscount = freelancerPricing.isEligibleForDiscount ? FREELANCER_DISCOUNT : 0;
+  const effectiveFreelancerDiscount = FREELANCER_DISCOUNT;
   const freelancerMonthlyPrice = basePriceValue * (1 - effectiveFreelancerDiscount / 100);
   const finalMonthlyPrice = freelancerMonthlyPrice * (1 - durationDiscount / 100);
   const totalPrice = Number((finalMonthlyPrice * durationMonths).toFixed(2));
@@ -362,19 +362,6 @@ export const FreelancerBusinessPurchase = ({ isFreelancer }: FreelancerBusinessP
                 </p>
               )}
 
-              {/* Eligibility warning */}
-              {!freelancerPricing.isEligibleForDiscount && (
-                <div className="rounded-lg border border-destructive/50 bg-destructive/5 p-3 space-y-1">
-                  <div className="flex items-center gap-2 text-sm font-medium text-destructive">
-                    <AlertTriangle className="h-4 w-4" />
-                    40% Discount Not Active
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {freelancerPricing.eligibilityMessage || `You need ${freelancerPricing.requiredReferrals} active paid referral businesses. You currently have ${freelancerPricing.activePaidReferrals}.`}
-                  </p>
-                </div>
-              )}
-
               {/* Price summary */}
               <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1">
                 <div className="flex justify-between text-sm">
@@ -389,7 +376,7 @@ export const FreelancerBusinessPurchase = ({ isFreelancer }: FreelancerBusinessP
                 ) : (
                   <div className="flex justify-between text-sm text-muted-foreground">
                     <span>Freelancer discount:</span>
-                    <span>0% (requires 3 active referrals)</span>
+                    <span>None (package discounts only)</span>
                   </div>
                 )}
                 {durationDiscount > 0 && (
