@@ -50,11 +50,14 @@ export const useActivation = () => {
 
   // Live signals — recomputed in real time
   const signals = useQuery({
-    queryKey: ["activation-signals", user?.id],
+    queryKey: ["activation-signals", user?.id, workspace?.id],
     queryFn: async () => {
       const uid = user!.id;
+      // A user can own several businesses: read the profile of the active workspace, not just the first one.
+      let profileQuery = supabase.from("business_profiles").select("id,business_name,industry,main_services").eq("user_id", uid);
+      if (workspace?.id) profileQuery = profileQuery.eq("workspace_id", workspace.id);
       const [profile, kw, ch, kn, msg, au, chs] = await Promise.all([
-        supabase.from("business_profiles").select("id,business_name,industry,main_services").eq("user_id", uid).limit(1).maybeSingle(),
+        profileQuery.limit(1).maybeSingle(),
         supabase.from("keywords").select("id", { count: "exact", head: true }).eq("user_id", uid),
         supabase.rpc("my_connections_safe" as any),
         supabase.from("knowledge_sources").select("id", { count: "exact", head: true }).eq("user_id", uid),
