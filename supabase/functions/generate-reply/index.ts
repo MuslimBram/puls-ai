@@ -109,21 +109,43 @@ serve(async (req) => {
 
     const { data: kbChunks, error: kbError } = await supabase
       .from("knowledge_chunks")
-      .select("content, topic_tags, content_type, page_title")
+      .select("content, summary, topic_tags, content_type, page_title")
       .eq("user_id", user_id)
       .eq("business_id", business_id)
       .order("created_at", { ascending: false })
-      .limit(10);
+      .limit(200);
 
     if (kbError) throw kbError;
 
+    // Score every chunk by keyword overlap with the message (not just the 10 newest).
+    const STOP = new Set([
+      "the", "and", "for", "you", "your", "can", "does", "with", "what", "how", "are", "that", "this", "not",
+      "have", "has", "will", "from", "about", "pulse", "platform", "please", "tell", "me", "is", "it", "do",
+      "një", "dhe", "për", "me", "nga", "çfarë", "si", "ka", "jeni", "mund", "është", "te", "në",
+    ]);
+    const words = Array.from(new Set(
+      message.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !STOP.has(w)),
+    ));
     const messageLower = message.toLowerCase();
-    const relevantKnowledge = (kbChunks ?? [])
-      .filter((chunk) => chunk.topic_tags?.some((tag) => messageLower.includes(tag.toLowerCase())) || chunk.content.toLowerCase().includes(messageLower.slice(0, 30)))
-      .slice(0, 4);
 
-    const knowledgeContext = (relevantKnowledge.length > 0 ? relevantKnowledge : (kbChunks ?? []).slice(0, 3))
-      .map((chunk) => `- [${chunk.content_type}] ${chunk.page_title ? `${chunk.page_title}: ` : ""}${chunk.content.slice(0, 350)}`)
+    const scored = (kbChunks ?? []).map((chunk) => {
+      const haystack = `${chunk.page_title ?? ""} ${chunk.summary ?? ""} ${chunk.content}`.toLowerCase();
+      const tags = (chunk.topic_tags ?? []).map((t: string) => t.toLowerCase());
+      let score = 0;
+      for (const w of words) {
+        if (haystack.includes(w)) score += 1;
+        if (tags.some((t: string) => t.includes(w) || w.includes(t))) score += 3;
+        if ((chunk.page_title ?? "").toLowerCase().includes(w)) score += 2;
+      }
+      if (tags.some((t: string) => t.length > 2 && messageLower.includes(t))) score += 2;
+      return { chunk, score };
+    }).sort((a, b) => b.score - a.score);
+
+    const top = scored.filter((s) => s.score > 0).slice(0, 5).map((s) => s.chunk);
+    const selected = top.length > 0 ? top : (kbChunks ?? []).slice(0, 3);
+
+    const knowledgeContext = selected
+      .map((chunk) => `- [${chunk.content_type}] ${chunk.page_title ? `${chunk.page_title}: ` : ""}${chunk.content.slice(0, 1200)}`)
       .join("\n");
 
     let templateInstruction = "";
