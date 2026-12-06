@@ -180,6 +180,7 @@ export const businessNavGroups: NavGroup[] = [
       { href: "/subscription", label: "Billing", icon: CreditCard, requiredPermission: "canAccessBilling" },
       { href: "/wallet", label: "Wallet", icon: Wallet },
       { href: "/partner", label: "Partners", icon: Handshake },
+      { href: "/reseller", label: "White-Label", icon: Building2, allowedRoles: ["white_label", "admin", "super_admin"] },
     ],
   },
   {
