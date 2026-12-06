@@ -167,9 +167,9 @@ Kjo është oferta e projektuar, jo pretendimi se çdo funksion është 100% fun
 Kushdo që sjell një Business Owner fiton **15%** të pagesës së parë (vetëm një herë; jo rinovime/upgrade). Në bazë `partner_accounts.commission_rate` ka default 15. Kodi (`generate-commissions`) tashmë paguan vetëm faturën e parë; ka periudhë pritjeje 7-ditore për rimbursime.
 
 > **Vendim (2026-12-06):** vlerat e Freelancer-it janë 15 / 20 / 15, për çdo paketë që paguan biznesi. Shuma del nga pjesa e Pulse AI dhe kalon te përfituesi; pjesa tjetër mbetet te Pulse AI.
-> - 15% komision referimi (pagesa e parë; `partner_accounts.commission_rate`, `commission_settings.referral`).
-> - 20% komision menaxhimi (çdo faturë e paguar sa kohë menaxheri është i caktuar; `commission_settings.management`, trigger `credit_management_commission` te `billing_history`).
-> - 15% zbritje për referuesit që plotësojnë kriterin (`partner_accounts.referral_discount_percent` default 15; kriteri i kualifikimit nuk është përcaktuar ende).
+> - 15% komision referimi për kë sjell biznes me linkun e tij (pagesa e parë; `partner_accounts.commission_rate`, `commission_settings.referral`).
+> - 20% komision menaxhimi për Adminët e Pulse AI dhe menaxherët e bizneseve (çdo faturë e paguar sa kohë menaxhojnë biznesin; `commission_settings.management`, trigger `credit_management_commission` te `billing_history`).
+> - Bizneset përfitojnë vetëm zbritjet e paketave 3 / 6 / 12 mujore (5% / 10% / 20%); nuk ka zbritje shtesë 15%.
 > - Një person që është edhe referues edhe menaxher merr të dyja (35%).
 > - Backend: tabelat e parave kërkojnë sesion AAL2 (`is_aal2()` + politika restriktive `aal2_required`).
 
