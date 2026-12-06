@@ -15,6 +15,9 @@ export interface BusinessProfileData {
   main_services: string;
   ai_tone: string;
   language: string;
+  maps_url?: string;
+  contact_email?: string;
+  social_links?: string[];
 }
 
 export type BusinessProfileRecord = Database["public"]["Tables"]["business_profiles"]["Row"];
@@ -115,7 +118,7 @@ export const useBusinessProfile = (businessId?: string) => {
       if (profile?.id) {
         const { error } = await supabase
           .from("business_profiles")
-          .update(values)
+          .update(values as any)
           .eq("id", profile.id);
 
         if (error) throw error;
@@ -124,7 +127,7 @@ export const useBusinessProfile = (businessId?: string) => {
 
       const { data, error } = await supabase
         .from("business_profiles")
-        .insert({ ...values, user_id: user.id, workspace_id: workspace.id })
+        .insert({ ...values, user_id: user.id, workspace_id: workspace.id } as any)
         .select("id")
         .single();
 
