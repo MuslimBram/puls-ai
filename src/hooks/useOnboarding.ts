@@ -1,3 +1,4 @@
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -23,6 +24,22 @@ export const useOnboarding = () => {
   const { keywords } = useKeywords();
   const { channels } = useChannels();
   const { leads } = useLeads();
+  const { workspace } = useWorkspace();
+
+  const countQuery = (table: "competitors" | "campaigns") => useQuery({
+    queryKey: ["onboarding-count", table, workspace?.id],
+    queryFn: async () => {
+      const { count, error } = await (supabase.from(table as any) as any)
+        .select("id", { count: "exact", head: true })
+        .eq("workspace_id", workspace!.id);
+      if (error) return 0;
+      return count ?? 0;
+    },
+    enabled: !!workspace?.id,
+    staleTime: 60000,
+  });
+  const competitorCount = countQuery("competitors").data ?? 0;
+  const campaignCount = countQuery("campaigns").data ?? 0;
 
   const progressQuery = useQuery({
     queryKey: ["onboarding-progress", user?.id],
@@ -76,7 +93,7 @@ export const useOnboarding = () => {
         label: "Add a Competitor",
         description: "Track at least one competitor to unlock competitive intelligence insights.",
         href: "/competitor-intelligence",
-        completed: false, // Will be checked dynamically
+        completed: competitorCount > 0,
         weight: 15,
       },
       {
@@ -84,7 +101,7 @@ export const useOnboarding = () => {
         label: "Create First Campaign",
         description: "Launch an AI-powered marketing campaign with strategy generation.",
         href: "/campaigns",
-        completed: false,
+        completed: campaignCount > 0,
         weight: 10,
       },
       {
@@ -96,7 +113,7 @@ export const useOnboarding = () => {
         weight: 10,
       },
     ];
-  }, [profile, keywords, channels, leads]);
+  }, [profile, keywords, channels, leads, competitorCount, campaignCount]);
 
   const completionScore = useMemo(() => {
     const totalWeight = steps.reduce((sum, s) => sum + s.weight, 0);
