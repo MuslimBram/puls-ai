@@ -73,7 +73,7 @@ serve(async (req) => {
 
       const { data: billRow } = await supabase
         .from("billing_history")
-        .select("id, amount, status, created_at, invoice_id, transaction_reference")
+        .select("id, amount, status, created_at, stripe_invoice_id, reference_id")
         .eq("workspace_id", ws.id)
         .in("status", ["completed", "paid", "succeeded"])
         .order("created_at", { ascending: true })
@@ -85,7 +85,7 @@ serve(async (req) => {
           id: billRow.id,
           amount: Number(billRow.amount) || 0,
           created_at: billRow.created_at,
-          reference: (billRow as any).invoice_id || (billRow as any).transaction_reference || null,
+          reference: (billRow as any).stripe_invoice_id || (billRow as any).reference_id || null,
         };
       } else {
         const { data: ppRow } = await supabase
