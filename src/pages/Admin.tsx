@@ -18,6 +18,7 @@ import { format } from "date-fns";
 import { AdminSystemHealth } from "@/components/AdminSystemHealth";
 import { AdminLaunchControls } from "@/components/AdminLaunchControls";
 import { AdminCommissionManager } from "@/components/AdminCommissionManager";
+import { AdminReferralReview } from "@/components/AdminReferralReview";
 import { AdminRefundPanel } from "@/components/AdminRefundPanel";
 import { BusinessReviewQueue } from "@/components/BusinessReviewQueue";
 import { AdminFreelancerPanel } from "@/components/AdminFreelancerPanel";
@@ -141,6 +142,7 @@ const Admin = () => {
               <DollarSign className="h-3 w-3 mr-1" />
               Commissions
             </TabsTrigger>
+            <TabsTrigger value="referrals">Referral review</TabsTrigger>
             <TabsTrigger value="health">
               <Activity className="h-3 w-3 mr-1" />
               Health
@@ -477,6 +479,10 @@ const Admin = () => {
 
           <TabsContent value="commissions">
             <AdminCommissionManager />
+          </TabsContent>
+
+          <TabsContent value="referrals">
+            <AdminReferralReview />
           </TabsContent>
 
           <TabsContent value="health">
