@@ -10,6 +10,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { askAI } from "../_shared/ai-client.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { canAccessWorkspace } from "../_shared/workspace-access.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": Deno.env.get("ALLOWED_ORIGIN") ?? "",
@@ -37,6 +38,11 @@ serve(async (req: Request): Promise<Response> => {
   const url = new URL(req.url);
   const action = url.searchParams.get("action") ?? "get_config";
   const workspaceId = url.searchParams.get("workspace_id") ?? user.id;
+
+  const isWrite = req.method !== "GET" && action !== "get_config";
+  if (!(await canAccessWorkspace(supabase, user.id, workspaceId, isWrite))) {
+    return json({ error: "Forbidden" }, 403);
+  }
 
   // ── GET: merr config + knowledge ────────────────────────────
   if (req.method === "GET" || action === "get_config") {
