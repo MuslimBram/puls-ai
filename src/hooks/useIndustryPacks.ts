@@ -34,6 +34,19 @@ export type WorkspaceIndustryPack = {
   industry_packs?: IndustryPack;
 };
 
+export function useIndustryPackMetrics() {
+  const { workspace } = useWorkspace();
+  return useQuery({
+    queryKey: ["industry-pack-metrics", workspace?.id],
+    enabled: !!workspace,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("industry_pack_metrics" as any, { p_workspace: workspace!.id });
+      if (error) throw error;
+      return (data ?? {}) as Record<string, number>;
+    },
+  });
+}
+
 export function useIndustryPacks() {
   const { user } = useAuth();
   const { workspace } = useWorkspace();
@@ -76,14 +89,13 @@ export function useIndustryPacks() {
       business_id?: string;
     }) => {
       if (!workspace) throw new Error("No workspace selected");
-      const { data, error } = await supabase.functions.invoke(
-        "install-industry-pack",
-        {
-          body: { pack_slug, workspace_id: workspace.id, business_id },
-        },
-      );
-      if (error) throw error;
-      if ((data as any)?.error) throw new Error((data as any).error);
+      // Atomic server-side install (all items are created together or not at all).
+      const { data, error } = await supabase.rpc("install_industry_pack" as any, {
+        p_slug: pack_slug,
+        p_workspace: workspace.id,
+        p_business: business_id ?? null,
+      });
+      if (error) throw new Error(error.message);
       return data as {
         ok: boolean;
         install_id: string;
