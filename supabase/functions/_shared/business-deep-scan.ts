@@ -237,7 +237,7 @@ export async function runKnowledgeFirewall(
       source: "website_scan",
       event_id: eventId,
       content: content.slice(0, 100_000),
-      urls: [normalizedPageUrl, ...links.filter((item) => typeof item === "string")].slice(0, 50),
+      urls: [normalizedPageUrl, ...links.filter((item) => typeof item === "string" && !/^\s*(mailto|tel|sms|whatsapp):/i.test(item))].slice(0, 50),
     }),
   });
 

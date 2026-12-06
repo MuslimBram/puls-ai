@@ -228,9 +228,12 @@ serve(async (req) => {
 
     const evidence = buildEvidenceInput(safePages);
     if (evidence.length > 100) {
+      // Let the provider's per-minute quota recover after the per-page firewall classifier burst.
+      await new Promise((resolve) => setTimeout(resolve, 25_000));
       try {
         const aiRes = await routerChatCompletion({
           model: "google/gemini-2.5-flash",
+          max_tokens: 8192,
           messages: [
             {
               role: "system",
@@ -277,6 +280,7 @@ serve(async (req) => {
           tool_choice: { type: "function", function: { name: "extract_business_data" } },
         }, { workspaceId, userId: userData.user.id, authHeader, taskType: "balanced" });
 
+        if (!aiRes.ok) console.error("AI extraction non-ok response:", aiRes.status, (await aiRes.clone().text()).slice(0, 400));
         if (aiRes.ok) {
           const aiData = await aiRes.json();
           const args = aiData.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
