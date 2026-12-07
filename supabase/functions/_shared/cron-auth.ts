@@ -36,3 +36,27 @@ export function requireInternalSecret(req: Request): AuthFail {
   }
   return null;
 }
+
+// Service-to-service call from an internal worker (e.g. ai-scanner-worker) to a
+// function that the gateway still JWT-verifies. The gateway is satisfied by the
+// anon JWT in Authorization; the real authorization is the X-Cron-Secret header,
+// checked here. Returns true only when the header matches CRON_SECRET exactly.
+export function hasCronSecretHeader(req: Request): boolean {
+  const configured = Deno.env.get("CRON_SECRET");
+  if (!configured) return false;
+  const header = req.headers.get("x-cron-secret") || "";
+  return header.length > 0 && header === configured;
+}
+
+// Headers for an internal worker calling another edge function on behalf of the
+// platform (never on behalf of a browser user).
+export function internalCronHeaders(): Record<string, string> {
+  const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+  const secret = Deno.env.get("CRON_SECRET") ?? "";
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${anon}`,
+    apikey: anon,
+    "x-cron-secret": secret,
+  };
+}

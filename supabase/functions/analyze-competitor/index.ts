@@ -4,6 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
 import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
+import { hasCronSecretHeader } from "../_shared/cron-auth.ts";
 
 const ALLOW_ANY_ORIGIN = false;
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: ALLOW_ANY_ORIGIN });
@@ -81,6 +82,38 @@ serve(async (req) => {
         scanned, 
         alerts_created: alertsCreated,
         total_active: competitors.length,
+      }), {
+        headers: { ...getCors(req), "Content-Type": "application/json" },
+      });
+    }
+
+    // ===== INTERNAL SCAN: one competitor, called by ai-scanner-worker =====
+    // Authorized only by X-Cron-Secret; scoped to the workspace the worker is scanning.
+    if (action === "scan_competitor_internal") {
+      if (!hasCronSecretHeader(req)) {
+        return new Response(JSON.stringify({ error: "Forbidden" }), {
+          status: 403,
+          headers: { ...getCors(req), "Content-Type": "application/json" },
+        });
+      }
+      const { workspace_id } = body;
+      if (!competitor_id || !workspace_id) throw new Error("competitor_id and workspace_id required");
+      if (!FIRECRAWL_API_KEY) throw new Error("Firecrawl connector not configured");
+
+      const { data: competitor, error: compErr } = await supabase
+        .from("competitors")
+        .select("*")
+        .eq("id", competitor_id)
+        .eq("workspace_id", workspace_id)
+        .eq("is_active", true)
+        .single();
+      if (compErr || !competitor) throw new Error("Competitor not found");
+
+      const result = await scanSingleCompetitor(supabase, competitor, FIRECRAWL_API_KEY);
+      return new Response(JSON.stringify({
+        success: true,
+        pages_scanned: result.pagesScanned,
+        alerts_created: result.alertsCreated,
       }), {
         headers: { ...getCors(req), "Content-Type": "application/json" },
       });
