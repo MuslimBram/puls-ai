@@ -86,13 +86,18 @@ const FaqetFacebook = () => {
   const loadFromFacebook = async () => {
     if (!workspace?.id) return;
     setStarting(true);
-    const current = businesses.find((b) => b.workspace_id === workspace.id) ?? businesses.find((b) => b.business_id);
+    const current = businesses.find((b) => b.workspace_id === workspace.id && b.business_id) ?? businesses.find((b) => b.business_id);
+    if (!current?.business_id) {
+      toast.error("Lista e bizneseve s'është ngarkuar ende; provoni përsëri pas pak.");
+      setStarting(false);
+      return;
+    }
     const { data, error } = await supabase.functions.invoke("instagram-oauth-start", {
       body: {
         channel_type: "facebook",
         redirect_uri: `${window.location.origin}/oauth/callback`,
-        workspace_id: current?.workspace_id ?? workspace.id,
-        business_id: current?.business_id,
+        workspace_id: current.workspace_id,
+        business_id: current.business_id,
       },
     });
     if (error || !data?.url) {
@@ -131,7 +136,7 @@ const FaqetFacebook = () => {
               <Button variant="outline" size="sm" onClick={load} disabled={loading}>
                 <RefreshCw className="mr-2 h-4 w-4" /> Rifresko
               </Button>
-              <Button size="sm" onClick={loadFromFacebook} disabled={starting}>
+              <Button size="sm" onClick={loadFromFacebook} disabled={starting || loading || businesses.length === 0}>
                 {starting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Facebook className="mr-2 h-4 w-4" />}
                 Ngarko faqe nga Facebook
               </Button>
