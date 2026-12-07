@@ -43,8 +43,18 @@ async function dispatchedFetch(provider:LeahProviderId,url:string,init:RequestIn
   try { return await fetch(url,{...init,signal:AbortSignal.timeout(timeoutMs)}); }
   catch { throw new ProviderUnknownOutcomeError(provider); }
 }
+// Anthropic answers an empty balance with 400 and OpenAI with 429
+// insufficient_quota: both mean "no credit", reported as 402.
+const NO_CREDIT=/credit balance|insufficient[_ ](quota|balance|credit|funds)|billing|payment required|exceeded your current quota|quota exceeded/i;
+export async function providerFailure(provider:LeahProviderId,response:Response):Promise<ProviderKnownError>{
+  if(response.status===400||response.status===429||response.status===403){
+    const text=await response.text().catch(()=>"");
+    if(NO_CREDIT.test(text))return new ProviderKnownError(provider,402,"payment_required");
+  }
+  return new ProviderKnownError(provider,response.status,code(response.status));
+}
 async function jsonAfterDispatch(provider:LeahProviderId,response:Response):Promise<Record<string,unknown>>{
-  if(!response.ok) throw new ProviderKnownError(provider,response.status,code(response.status));
+  if(!response.ok) throw await providerFailure(provider,response);
   try { const value=await response.json();if(!value||typeof value!=="object"||Array.isArray(value))throw new Error();return value as Record<string,unknown>; }
   catch { throw new ProviderUnknownOutcomeError(provider,"unreadable successful provider response"); }
 }
