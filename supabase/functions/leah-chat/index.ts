@@ -3,6 +3,7 @@ import { createAdminClient } from "../_shared/admin-client.ts";
 import { resolveLeahSession, rejectWorkspaceInjection } from "../_shared/leah-session.ts";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { handleLeahMedia } from "../_shared/leah-media.ts";
+import { handleToolConfirmation, runConnectorChat, type ChatCandidate } from "../_shared/leah-chat-tools.ts";
 import { generateProvider, listProviderModels, parseProviderId, ProviderKnownError, ProviderUnknownOutcomeError, type LeahProviderId } from "../_shared/leah-provider-client.ts";
 
 // Pulse AI platform keys (Supabase secrets) and the default model for each.
@@ -101,7 +102,9 @@ serve(async (req) => {
       }));
       return json(req, out);
     }
-    const userText = requiredText(body.user, "user", 12000);
+    // The user's answer to a paused connector action carries no new text.
+    const confirmAction = body.confirm_action && typeof body.confirm_action === "object" ? body.confirm_action as Record<string, unknown> : null;
+    const userText = confirmAction ? "" : requiredText(body.user, "user", 12000);
     const conversation = Array.isArray(body.conversation) ? body.conversation.slice(-20) : [];
     const safeConversation = conversation.filter((item) => item && typeof item === "object" && (item as Record<string, unknown>).role && typeof (item as Record<string, unknown>).content === "string")
       .map((item) => ({ role: (item as Record<string, unknown>).role === "assistant" ? "assistant" : "user", content: String((item as Record<string, unknown>).content).slice(0, 12000) }));
@@ -162,6 +165,25 @@ serve(async (req) => {
       ? `\\nAttached workspace files: ${attachments.map((item) => String((item as Record<string, unknown>).name || "file")).join(", ")}`
       : "";
     const userPayload = (safeConversation.length ? JSON.stringify([...safeConversation, { role: "user", content: userText }]) : userText) + attachmentContext;
+    // Approved workspace connectors (MCP) as tools, for Anthropic and OpenAI.
+    if (confirmAction) {
+      const resolveCandidate = async (provider: string, keySource: "byok" | "platform", model: string): Promise<ChatCandidate | null> => {
+        if (keySource === "byok") {
+          const b = validBindings.find((row) => row.provider === provider);
+          if (!b) return null;
+          const { data: secret, error: secretError } = await admin.rpc("leah_vault_read_for_runtime", { _workspace_id: session.workspaceId, _user_id: session.userId, _secret_id: b.secret_id, _execution_id: null });
+          if (secretError || typeof secret !== "string" || !secret) return null;
+          return { provider: parseProviderId(b.provider), model, apiKey: secret, source: "byok" };
+        }
+        const p = managedAllowed ? platformCandidates(provider)[0] : undefined;
+        return p ? { ...p, model } : null;
+      };
+      const [status, reply] = await handleToolConfirmation(admin, session, { confirm: confirmAction, baseSystem: system, resolveCandidate });
+      return json(req, reply, status);
+    }
+    const toolReply = await runConnectorChat(admin, session, { candidates, baseSystem: system, userText, userPayload, requestedThread: body.thread_id, attachments });
+    if (toolReply) return json(req, toolReply[1], toolReply[0]);
+
     let result: Awaited<ReturnType<typeof generateProvider>> | null = null;
     let used = candidates[0];
     let lastError: unknown = null;
