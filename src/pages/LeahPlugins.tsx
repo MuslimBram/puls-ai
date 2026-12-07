@@ -56,7 +56,7 @@ export default function LeahPlugins() {
   const [busy, setBusy] = useState<string | null>(null);
   const leahToken = useRef<string | null>(null);
 
-  // Credentials and connection checks go through the leah-connectors function,
+  // Credentials and connection checks go through the leah-account function,
   // which needs a LEAH session; the key itself is stored in Vault, never here.
   const callConnectors = async <T,>(body: Record<string, unknown>): Promise<T> => {
     if (!workspace?.id) throw new Error(tr("Choose a business first."));
@@ -65,7 +65,7 @@ export default function LeahPlugins() {
       if (error || !data?.session_token) throw new Error(data?.error || tr("Could not open LEAH"));
       leahToken.current = data.session_token;
     }
-    const { data, error } = await supabase.functions.invoke("leah-connectors", { body, headers: { "X-Leah-Session": leahToken.current } });
+    const { data, error } = await supabase.functions.invoke("leah-account", { body, headers: { "X-Leah-Session": leahToken.current } });
     if (error) {
       const ctx = (error as { context?: Response }).context;
       let message = error.message;
@@ -79,7 +79,7 @@ export default function LeahPlugins() {
     if (!keyFor || keyValue.trim().length < 8) return;
     setBusy(keyFor.id);
     try {
-      await callConnectors({ action: "credential.save", connector_id: keyFor.id, secret: keyValue.trim() });
+      await callConnectors({ action: "connector.credential.save", connector_id: keyFor.id, secret: keyValue.trim() });
       toast.success(tr("Key saved securely."));
       setKeyFor(null); setKeyValue(""); void load();
     } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
@@ -88,7 +88,7 @@ export default function LeahPlugins() {
 
   const removeKey = async (c: Connector) => {
     setBusy(c.id);
-    try { await callConnectors({ action: "credential.remove", connector_id: c.id }); void load(); }
+    try { await callConnectors({ action: "connector.credential.remove", connector_id: c.id }); void load(); }
     catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(null); }
   };
