@@ -42,7 +42,9 @@ import {
   Zap,
 } from "lucide-react";
 import { format } from "date-fns";
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/contexts/AuthContext";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const Dashboard = () => {
   const tr = useTr();
@@ -79,15 +81,20 @@ const Dashboard = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId, singleBusinessId, isPlatformAdmin]);
 
-  const { data: registrations = [], isLoading: registrationsLoading } = useQuery({
-    queryKey: ["platform-registration-directory", roles],
-    enabled: isPlatformOwner,
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("platform_registration_directory" as any);
-      if (error) throw error;
-      return (data ?? []) as Array<{ id: string; email: string | null; created_at: string; last_sign_in_at: string | null }>;
-    },
-  });
+  // Owner & Admins pick one person; only that person's businesses are listed.
+  // Default: the signed-in person's own businesses.
+  const { user: authUser } = useAuth();
+  const myEmail = (authUser?.email ?? "").toLowerCase();
+  const owners = useMemo(() => {
+    const set = new Set<string>();
+    platformBusinesses.forEach((b) => { if (b.owner_email) set.add(b.owner_email.toLowerCase()); });
+    return Array.from(set).sort((a, b) => (a === myEmail ? -1 : b === myEmail ? 1 : a.localeCompare(b)));
+  }, [platformBusinesses, myEmail]);
+  const [selectedOwner, setSelectedOwner] = useState<string>("");
+  const activeOwner = selectedOwner || (owners.includes(myEmail) ? myEmail : owners[0] ?? "");
+  const visibleBusinesses = owners.length === 0
+    ? platformBusinesses
+    : platformBusinesses.filter((b) => (b.owner_email ?? "").toLowerCase() === activeOwner);
 
   const { data: knowledgeCount } = useQuery({
     queryKey: ["knowledge-count", profile?.user_id],
@@ -137,17 +144,27 @@ const Dashboard = () => {
               {isPlatformOwner ? "Platform Businesses" : tr("My Businesses")}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {isPlatformOwner
-                ? "Owner view: all registered businesses and Pulse AI registrations."
-                : tr("Admin view: the businesses you own, belong to, or are assigned to. Open one to see its own dashboard.")}
+              {tr("Choose a person to see only their businesses. You can open your own businesses; for other people's businesses you see progress only, unless the business approves your access.")}
             </p>
-            <Button asChild><Link to="/businesses/new"><Building2 className="mr-2 h-4 w-4" />Shto biznes</Link></Button>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {owners.length > 1 && (
+                <Select value={activeOwner} onValueChange={setSelectedOwner}>
+                  <SelectTrigger className="h-9 w-72"><SelectValue placeholder={tr("Choose person")} /></SelectTrigger>
+                  <SelectContent>
+                    {owners.map((email) => (
+                      <SelectItem key={email} value={email}>{email === myEmail ? `${email} (${tr("you")})` : email}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <Button asChild><Link to="/businesses/new"><Building2 className="mr-2 h-4 w-4" />Shto biznes</Link></Button>
+            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {businessesLoading ? (
               <Card><CardContent className="pt-6 text-sm text-muted-foreground">{tr("Loading businesses…")}</CardContent></Card>
-            ) : platformBusinesses.length === 0 ? (
+            ) : visibleBusinesses.length === 0 ? (
               <Card className="sm:col-span-2 lg:col-span-3">
                 <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
                   <Building2 className="h-10 w-10 text-muted-foreground/50" />
@@ -156,14 +173,13 @@ const Dashboard = () => {
                 </CardContent>
               </Card>
             ) : (
-              platformBusinesses.map((business) => (
+              visibleBusinesses.map((business) => (
                 <Card key={business.workspace_id}>
                   <CardHeader>
                     <CardTitle className="text-base flex items-center gap-2">
                       <Building2 className="h-4 w-4 text-primary" />
                       {business.business_name || business.name || "Business workspace"}
                     </CardTitle>
-                    <CardDescription>{business.industry || "Industry not configured"}</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     <div className="grid grid-cols-3 gap-2 text-center">
@@ -171,47 +187,20 @@ const Dashboard = () => {
                       <div className="rounded-md border border-border p-2"><p className="text-lg font-semibold text-foreground">{business.thread_count}</p><p className="text-[11px] text-muted-foreground">Conversations</p></div>
                       <div className="rounded-md border border-border p-2"><p className="text-lg font-semibold text-foreground">{business.member_count}</p><p className="text-[11px] text-muted-foreground">Members</p></div>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <Badge variant="secondary">{business.my_role}</Badge>
-                      <span>Created {new Date(business.created_at).toLocaleDateString()}</span>
-                    </div>
-                    {business.owner_email && <p className="truncate text-xs text-muted-foreground">Owner: {business.owner_email}</p>}
-                    <Button size="sm" className="w-full" onClick={() => { switchWorkspace(business.workspace_id); navigate(`/dashboard?business=${business.workspace_id}`); }}>
-                      {tr("Open")}
-                    </Button>
+                    {business.my_role === "platform" ? (
+                      <p className="rounded-md border border-dashed border-border p-2 text-center text-xs text-muted-foreground">
+                        {tr("Progress only. Access to this business's options requires the business's approval.")}
+                      </p>
+                    ) : (
+                      <Button size="sm" className="w-full" onClick={() => { switchWorkspace(business.workspace_id); navigate(`/dashboard?business=${business.workspace_id}`); }}>
+                        {tr("Open")}
+                      </Button>
+                    )}
                   </CardContent>
                 </Card>
               ))
             )}
           </div>
-
-          {isPlatformOwner && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">{tr("Pulse AI registrations")}</CardTitle>
-                <CardDescription>{tr("Owner-only platform registration overview. No business private data is shown here.")}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {registrationsLoading ? (
-                  <p className="text-sm text-muted-foreground">{tr("Loading registrations…")}</p>
-                ) : (
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {registrations.slice(0, 12).map((registration) => (
-                      <div key={registration.id} className="rounded-lg border border-border p-3">
-                        <p className="truncate text-sm font-medium text-foreground">{registration.email || "Email unavailable"}</p>
-                        <p className="text-xs text-muted-foreground">
-                          Registered {new Date(registration.created_at).toLocaleDateString()}
-                        </p>
-                      </div>
-                    ))}
-                    {registrations.length === 0 && (
-                      <p className="text-sm text-muted-foreground">{tr("No registrations found.")}</p>
-                    )}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
 
           <Card>
             <CardHeader>
