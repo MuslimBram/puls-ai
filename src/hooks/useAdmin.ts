@@ -22,7 +22,22 @@ export const useAdminData = () => {
     queryFn: async () => {
       const { data, error } = await supabase.from("profiles").select("*");
       if (error) throw error;
-      return data;
+      // The platform owner sees every registered account (Pulse AI registrations),
+      // not only the profile rows RLS exposes. Names come from profiles when readable.
+      const { data: registered, error: regError } = await supabase.rpc("platform_registration_directory" as any);
+      if (regError || !Array.isArray(registered) || registered.length === 0) return data;
+      const byUser = new Map((data ?? []).map((p: any) => [p.user_id, p]));
+      return (registered as Array<{ id: string; email: string | null; created_at: string }>).map((r) => {
+        const p: any = byUser.get(r.id);
+        return {
+          ...(p ?? {}),
+          id: p?.id ?? r.id,
+          user_id: r.id,
+          full_name: p?.full_name || r.email || null,
+          email: r.email,
+          created_at: r.created_at,
+        };
+      }) as typeof data;
     },
     enabled: isAdmin,
   });

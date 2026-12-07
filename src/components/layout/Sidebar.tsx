@@ -56,6 +56,8 @@ export const Sidebar = ({ mobileOpen, onClose }: SidebarProps) => {
   );
 
   const roleInfo = getRoleLabel(roles);
+  // The person who owns the businesses in the switcher (the switcher only lists businesses this user may work in).
+  const ownerName = (user?.user_metadata?.full_name as string | undefined) || user?.email || "";
   const [navQuery, setNavQuery] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     if (typeof window === "undefined") return {};
@@ -198,6 +200,11 @@ export const Sidebar = ({ mobileOpen, onClose }: SidebarProps) => {
           <p className="mb-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             {language.startsWith("sq") ? "Workspace i punës" : "Active workspace"}
           </p>
+          {ownerName && (
+            <p className="mb-1 truncate px-1 text-xs font-medium text-foreground" title={ownerName}>
+              {ownerName}
+            </p>
+          )}
           <Select value={workspace?.id ?? ""} onValueChange={switchWorkspace}>
             <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="Zgjedh workspace" /></SelectTrigger>
             <SelectContent>

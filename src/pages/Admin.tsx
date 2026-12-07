@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useIsAdmin, useAdminData, useAdminActions } from "@/hooks/useAdmin";
 import { useAdminPartners } from "@/hooks/useAdminPartners";
 import { Navigate } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
 import { Users, Building2, Target, Radio, DollarSign, Save, Activity, Rocket, Shield, Briefcase, Wallet, AlertTriangle, Server, ListChecks, Skull, ScanSearch, FileText, Handshake, CheckCircle, XCircle, Ban, RotateCcw, ShieldPlus, Globe, Plug } from "lucide-react";
 import { format } from "date-fns";
 import { AdminSystemHealth } from "@/components/AdminSystemHealth";
@@ -38,6 +39,8 @@ const Admin = () => {
   const { profiles, businesses, leads, channels, subscriptions, auditLogs, isLoading } = useAdminData();
   const { suspendUser, resetUsage, updatePlan } = useAdminActions();
   const { partners, approvePartner, rejectPartner } = useAdminPartners();
+  const { user: currentUser } = useAuth();
+  const currentUserId = currentUser?.id;
 
   if (roleLoading) {
     return (
@@ -223,18 +226,24 @@ const Admin = () => {
                               {isSuspended && <Badge variant="destructive" className="text-xs">Suspended</Badge>}
                               {sub && <Badge variant="secondary" className="text-xs">{sub.plan}</Badge>}
                             </div>
-                            <p className="text-xs text-muted-foreground">{p.user_id}</p>
+                            <p className="text-xs text-muted-foreground">{(p as any).email || p.user_id}</p>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="text-xs text-muted-foreground">{format(new Date(p.created_at), "MMM d, yyyy")}</span>
-                            <Button
-                              variant={isSuspended ? "outline" : "destructive"}
-                              size="sm"
-                              onClick={() => suspendUser.mutate({ userId: p.user_id, suspend: !isSuspended })}
-                            >
-                              <Ban className="h-3 w-3 mr-1" />
-                              {isSuspended ? "Reactivate" : "Suspend"}
-                            </Button>
+                            <span className="text-xs text-muted-foreground">Registered {format(new Date(p.created_at), "MMM d, yyyy")}</span>
+                            {/* Nobody can suspend their own account from here. */}
+                            {p.user_id !== currentUserId && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  if (!isSuspended && !window.confirm(`Suspend ${(p as any).email || p.full_name || p.user_id}?`)) return;
+                                  suspendUser.mutate({ userId: p.user_id, suspend: !isSuspended });
+                                }}
+                              >
+                                <Ban className="h-3 w-3 mr-1" />
+                                {isSuspended ? "Reactivate" : "Suspend"}
+                              </Button>
+                            )}
                             <Button
                               variant="outline"
                               size="sm"
