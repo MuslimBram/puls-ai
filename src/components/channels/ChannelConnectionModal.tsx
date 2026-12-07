@@ -461,6 +461,18 @@ export const ChannelConnectionModal: React.FC<ChannelConnectionModalProps> = ({
               </span>
             </div>
 
+            {OAUTH_CHANNELS.includes(channel.id) && (
+              <div className="space-y-2 rounded-lg border border-primary/40 p-3">
+                <p className="text-sm text-muted-foreground">
+                  Hyni përsëri me {channel.name} për të zgjedhur një faqe tjetër ose për të rifreskuar lejet. Nuk keni nevojë të kopjoni tokena.
+                </p>
+                <Button type="button" className="w-full" disabled={isConnecting} onClick={handleOAuthConnect}>
+                  {isConnecting ? "Duke u lidhur..." : `Hyr përsëri me ${channel.name}`}
+                </Button>
+                <p className="text-center text-xs text-muted-foreground">ose vendosni tokenat me dorë më poshtë</p>
+              </div>
+            )}
+
             {channel.credential_fields.map((field: any) => (
               <div key={field.key} className="space-y-1.5">
                 <Label htmlFor={field.key}>
