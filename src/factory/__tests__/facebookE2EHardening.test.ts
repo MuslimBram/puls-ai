@@ -16,7 +16,7 @@ describe("Facebook full E2E hardening", () => {
     expect(modal).toContain('workspace_id: workspace.id');
     expect(start).toContain('workspace_id: workspaceId');
     expect(start).toContain('is_workspace_member');
-    expect(callback).toContain('.select("state,user_id,workspace_id,channel_type,redirect_uri,expires_at")');
+    expect(callback).toContain('.select("state,user_id,workspace_id,channel_type,redirect_uri,business_id,expires_at,pending_pages")');
     expect(callback).toContain('OAuth redirect URI mismatch');
     expect(migration).toContain('ADD COLUMN IF NOT EXISTS workspace_id');
   });
@@ -32,8 +32,8 @@ describe("Facebook full E2E hardening", () => {
   it("exchanges Facebook OAuth server-side and stores only encrypted page credentials", () => {
     expect(callback).toContain('stateRow.channel_type === "facebook"');
     expect(callback).toContain('/me/accounts');
-    expect(callback).toContain('encryptForStorage(String(page.access_token))');
-    expect(callback).toContain('credentials: { page_access_token: pageAccessToken }');
+    expect(callback).toContain('encryptForStorage(String(p.access_token))');
+    expect(callback).toContain('credentials: { page_access_token: page.token }');
     expect(callback).toContain('connection_status: "connected"');
     expect(callback).not.toContain('settings: { access_token: accessToken }');
   });
@@ -51,5 +51,13 @@ describe("Facebook full E2E hardening", () => {
     expect(callback).not.toContain('access_token: page.access_token');
     expect(callback).not.toContain('console.log(accessToken');
     expect(callback).not.toContain('page_access_token: page.access_token');
+  });
+
+  it("lets the user pick the Page when Meta returns several, without sending tokens to the browser", () => {
+    expect(callback).toContain("needs_page_selection: true");
+    expect(callback).toContain("pages: prepared.map(publicPage)");
+    const publicFn = callback.slice(callback.indexOf("const publicPage"), callback.indexOf("});", callback.indexOf("const publicPage")));
+    expect(publicFn).not.toContain("token");
+    expect(callback).toContain("That Page was not part of this authorization");
   });
 });
