@@ -165,12 +165,42 @@ serve(async (req: Request) => {
       }
       const facebookUserId = String(facebookUser.id);
 
+      const pageFields = "id,name,access_token,category,tasks,instagram_business_account{id,username,name,profile_picture_url}";
       const pagesUrl = new URL(`https://graph.facebook.com/${graphVersion}/me/accounts`);
-      pagesUrl.searchParams.set("fields", "id,name,access_token,category,tasks,instagram_business_account{id,username,name,profile_picture_url}");
+      pagesUrl.searchParams.set("fields", pageFields);
+      pagesUrl.searchParams.set("limit", "100");
       const pagesRes = await fetch(pagesUrl, { headers: { Authorization: `Bearer ${userAccessToken}` } });
       const pagesData = await pagesRes.json() as { data?: Array<Record<string, any>>; error?: { message?: string } };
       if (!pagesRes.ok) throw new Error(pagesData.error?.message || "Unable to list Facebook Pages");
       const pages = pagesData.data ?? [];
+
+      // Pages owned through a business portfolio are granted in the login dialog
+      // but /me/accounts may leave them out. The token's granular scopes name
+      // every granted Page; fetch the missing ones one by one.
+      try {
+        const debugUrl = new URL(`https://graph.facebook.com/${graphVersion}/debug_token`);
+        debugUrl.searchParams.set("input_token", userAccessToken);
+        debugUrl.searchParams.set("access_token", `${appId}|${appSecret}`);
+        const debugRes = await fetch(debugUrl, { headers: { Accept: "application/json" } });
+        const debug = await debugRes.json() as { data?: { granular_scopes?: Array<{ scope: string; target_ids?: string[] }> } };
+        const grantedIds = new Set<string>();
+        for (const g of debug.data?.granular_scopes ?? []) {
+          if (g.scope.startsWith("pages_")) for (const id of g.target_ids ?? []) grantedIds.add(String(id));
+        }
+        const known = new Set(pages.map((p) => String(p.id)));
+        for (const id of grantedIds) {
+          if (known.has(id)) continue;
+          const pageUrl = new URL(`https://graph.facebook.com/${graphVersion}/${id}`);
+          // "tasks" exists only on /me/accounts edges, not on the Page node.
+          pageUrl.searchParams.set("fields", pageFields.replace(",tasks", ""));
+          const pageRes = await fetch(pageUrl, { headers: { Authorization: `Bearer ${userAccessToken}` } });
+          const page = await pageRes.json() as Record<string, any>;
+          if (pageRes.ok && page.id) pages.push(page);
+          else console.warn("granted page not readable", id, page?.error?.message);
+        }
+      } catch (e) {
+        console.warn("debug_token lookup failed", (e as Error).message);
+      }
       if (pages.length === 0) return json(req, { error: "No manageable Facebook Page was returned by Meta" }, 400);
 
       const usable = pages.filter((p) => p.id && p.access_token);
