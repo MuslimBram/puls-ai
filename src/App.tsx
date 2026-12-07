@@ -66,6 +66,7 @@ const CompetitorIntelligence = lazy(() => import("./pages/CompetitorIntelligence
 const PartnerDashboard = lazy(() => import("./pages/PartnerDashboard"));
 const SessionSecurity = lazy(() => import("./pages/SessionSecurity"));
 const LeahProviderSettings = lazy(() => import("./pages/LeahProviderSettings"));
+const LeahPlugins = lazy(() => import("./pages/LeahPlugins"));
 const LeahChatRuntime = lazy(() => import("./pages/LeahChatRuntime"));
 const CRM = lazy(() => import("./pages/CRM"));
 const Helpdesk = lazy(() => import("./pages/Helpdesk"));
@@ -305,6 +306,7 @@ const App = () => (
                 <Route path="/session-security" element={<ProtectedPage><SessionSecurity /></ProtectedPage>} />
                 <Route path="/leah" element={<ProtectedPage><LeahChatRuntime /></ProtectedPage>} />
                 <Route path="/leah/providers" element={<AdminPage><LeahProviderSettings /></AdminPage>} />
+                <Route path="/leah/plugins" element={<AdminPage><LeahPlugins /></AdminPage>} />
                 {/* Rikthyer: këto rrugë u hoqën gabimisht më 2026-09-05 (commit 9cea05b5) – faqet dhe menuja ekzistonin */}
                 <Route path="/competitor-intelligence" element={<PermissionPage permission="canViewAnalytics"><CompetitorIntelligence /></PermissionPage>} />
                 <Route path="/seo-audit" element={<PermissionPage permission="canViewAnalytics"><SEOAudit /></PermissionPage>} />

@@ -3,17 +3,18 @@ import { BookOpen, Bold, Bot, ChevronDown, FileUp, ImagePlus, Link2, LibraryBig,
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
+import { LeahThreadList, type LeahThread } from "@/components/leah/LeahThreadList";
+import { toast } from "@/components/ui/sonner";
 
 type Message = { role: "user" | "assistant"; content: string };
 type LeahProvider = { provider: string; model: string | null; validation_status: string };
 type LeahAttachment = { name: string; path: string; size: number };
-type WorkHistoryItem = { id: string; user_message: string; assistant_message: string; created_at: string };
 type Session = { session_token?: string; role?: string; error?: string; providers?: LeahProvider[] };
 async function functionError(error: unknown, fallback: string) {
   const response = (error as { context?: Response } | null)?.context;
@@ -34,7 +35,8 @@ export default function LeahChatRuntime() {
   const [providers, setProviders] = useState<LeahProvider[]>([]);
   const [selectedProvider, setSelectedProvider] = useState("auto");
   const [attachments, setAttachments] = useState<LeahAttachment[]>([]);
-  const [workHistory, setWorkHistory] = useState<WorkHistoryItem[]>([]);
+  const [threads, setThreads] = useState<LeahThread[]>([]);
+  const [threadId, setThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -45,6 +47,57 @@ export default function LeahChatRuntime() {
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [emojiMenuOpen, setEmojiMenuOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // "Create with LEAH" from the Plugins page opens here with a prepared request.
+  useEffect(() => {
+    const prompt = searchParams.get("prompt");
+    if (!prompt) return;
+    setInput(prompt.slice(0, 2000));
+    searchParams.delete("prompt");
+    setSearchParams(searchParams, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  const loadThreads = useCallback(async (workspaceId: string) => {
+    const { data } = await (supabase as any)
+      .from("leah_work_threads")
+      .select("id, title, updated_at")
+      .eq("workspace_id", workspaceId)
+      .order("updated_at", { ascending: false })
+      .limit(50);
+    setThreads((data ?? []) as LeahThread[]);
+  }, []);
+
+  const openThread = async (id: string) => {
+    const { data, error: loadError } = await (supabase as any)
+      .from("leah_work_history")
+      .select("user_message, assistant_message, created_at")
+      .eq("thread_id", id)
+      .order("created_at", { ascending: true });
+    if (loadError) return setError(loadError.message);
+    const rows = (data ?? []) as { user_message: string; assistant_message: string }[];
+    setMessages(rows.flatMap((row) => [
+      { role: "user" as const, content: row.user_message },
+      { role: "assistant" as const, content: row.assistant_message },
+    ]));
+    setThreadId(id);
+    setError(null);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+
+  const newThread = () => { setThreadId(null); setMessages([]); setAttachments([]); textareaRef.current?.focus(); };
+
+  const renameThread = async (id: string, title: string) => {
+    const { error: renameError } = await (supabase as any).from("leah_work_threads").update({ title }).eq("id", id);
+    if (renameError) return void toast.error(renameError.message);
+    setThreads((current) => current.map((t) => (t.id === id ? { ...t, title } : t)));
+  };
+
+  const deleteThread = async (id: string) => {
+    const { error: deleteError } = await (supabase as any).from("leah_work_threads").delete().eq("id", id);
+    if (deleteError) return void toast.error(deleteError.message);
+    setThreads((current) => current.filter((t) => t.id !== id));
+    if (threadId === id) newThread();
+  };
 
   const initialize = useCallback(async () => {
     if (authLoading || workspaceLoading) return;
@@ -67,19 +120,13 @@ export default function LeahChatRuntime() {
       setSession(data.session_token);
       setRole(data.role ?? null);
       setProviders(data.providers ?? []);
-      const { data: history } = await supabase
-        .from("leah_work_history")
-        .select("id, user_message, assistant_message, created_at")
-        .eq("workspace_id", workspace.id)
-        .order("created_at", { ascending: false })
-        .limit(8);
-      setWorkHistory((history ?? []) as WorkHistoryItem[]);
+      await loadThreads(workspace.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open LEAH");
     } finally {
       setInitializing(false);
     }
-  }, [authLoading, user, workspace?.id, workspaceLoading, workspaces.length]);
+  }, [authLoading, user, workspace?.id, workspaceLoading, workspaces.length, loadThreads]);
 
   useEffect(() => { void initialize(); }, [initialize]);
 
@@ -144,27 +191,22 @@ export default function LeahChatRuntime() {
     setLoading(true);
     setError(null);
     try {
-      const { data, error: invokeError } = await supabase.functions.invoke<{ text?: string; error?: string }>("leah-chat", {
+      const { data, error: invokeError } = await supabase.functions.invoke<{ text?: string; error?: string; thread_id?: string }>("leah-chat", {
         body: {
           user: text,
           conversation: next,
           preferred_provider: selectedProvider === "auto" ? undefined : selectedProvider,
           attachments,
+          thread_id: threadId ?? undefined,
         },
         headers: { "X-Leah-Session": session },
       });
       if (invokeError) throw new Error(await functionError(invokeError, "LEAH generation failed"));
       if (!data?.text) throw new Error(data?.error || "LEAH returned no result");
       setMessages((current) => [...current, { role: "assistant", content: data.text as string }]);
-      if (workspace?.id) {
-        const { data: history } = await supabase
-          .from("leah_work_history")
-          .select("id, user_message, assistant_message, created_at")
-          .eq("workspace_id", workspace.id)
-          .order("created_at", { ascending: false })
-          .limit(8);
-        setWorkHistory((history ?? []) as WorkHistoryItem[]);
-      }
+      if (data.thread_id) setThreadId(data.thread_id);
+      setAttachments([]);
+      if (workspace?.id) await loadThreads(workspace.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "LEAH generation failed");
     } finally {
@@ -185,17 +227,7 @@ export default function LeahChatRuntime() {
         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Sparkles className="h-6 w-6 text-primary" />LEAH</h1>
         <p className="mt-1 text-sm text-muted-foreground">LEAH orkestrohet nga AI kryesor i Pulse AI për lidhje, skedarë dhe gjenerim të kontrolluar.</p>
       </div>
-      {workHistory.length > 0 && <Card>
-        <CardHeader className="py-3"><CardTitle className="text-sm">Historitë e punëve</CardTitle></CardHeader>
-        <CardContent className="space-y-2 pt-0">
-          {workHistory.map((item) => (
-            <div key={item.id} className="rounded-md border p-3">
-              <p className="line-clamp-2 text-xs font-medium text-foreground">{item.user_message}</p>
-              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{item.assistant_message}</p>
-            </div>
-          ))}
-        </CardContent>
-      </Card>}
+      {isAdmin && <LeahThreadList threads={threads} activeId={threadId} onOpen={(id) => void openThread(id)} onNew={newThread} onRename={renameThread} onDelete={deleteThread} />}
       {error && <Alert variant="destructive"><AlertTitle>LEAH</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {!initializing && user && !workspace?.id && <Card>
         <CardHeader><CardTitle>Zgjidh biznesin</CardTitle></CardHeader>
@@ -235,6 +267,7 @@ export default function LeahChatRuntime() {
                       <Link to="/media-studio" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Video className="h-4 w-4" /><span><span className="block font-medium">HeyGen</span><span className="block text-xs text-muted-foreground">Create AI videos and avatars</span></span></Link>
                       <Link to="/connections" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Sparkles className="h-4 w-4 text-cyan-400" /><span><span className="block font-medium">Canva</span><span className="block text-xs text-muted-foreground">Create, review, edit designs</span></span></Link>
                       <Link to="/connections" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Link2 className="h-4 w-4 text-emerald-400" /><span><span className="block font-medium">Supabase</span><span className="block text-xs text-muted-foreground">Manage and query databases</span></span></Link>
+                      <Link to="/leah/plugins" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Plus className="h-4 w-4 text-primary" /><span><span className="block font-medium">Plugins</span><span className="block text-xs text-muted-foreground">Add connectors, plugins and marketplaces</span></span></Link>
                     </div></div>}
                   </div>
                   <button type="button" onClick={() => setEmojiMenuOpen((open) => !open)} className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-muted" aria-label="Add emoji"><Smile className="h-4 w-4" /></button>

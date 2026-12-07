@@ -191,6 +191,7 @@ export const businessNavGroups: NavGroup[] = [
       { href: "/branding", label: "Branding", icon: Paintbrush, requiredPermission: "canAccessBilling" },
       { href: "/session-security", label: "Security", icon: Shield },
       { href: "/leah/providers", label: "LEAH Providers", icon: Key },
+      { href: "/leah/plugins", label: "LEAH Plugins", icon: Plug },
       { href: "/help-center", label: "Help", icon: HelpCircle },
     ],
   },
