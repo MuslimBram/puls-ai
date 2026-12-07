@@ -83,6 +83,7 @@ export const ownerNavGroups: NavGroup[] = [
     items: [
       { href: "/admin", label: "Admin Panel", icon: ShieldCheck },
       { href: "/admin/lidhjet", label: "Lidhjet Moderation", icon: Shield },
+      { href: "/faqet-facebook", label: "Faqet Facebook", icon: Link2 },
       { href: "/admin/activation", label: "Activation", icon: Activity },
       { href: "/admin/integration-hub", label: "Integration Hub", icon: Plug },
       { href: "/deep-analytics", label: "Deep Analytics", icon: PieChart },
