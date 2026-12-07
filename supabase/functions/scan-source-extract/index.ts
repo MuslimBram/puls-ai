@@ -394,7 +394,7 @@ serve(async (req) => {
     if (internalCall) {
       if (!body.service_actor_user_id) throw new Error("service_actor_user_id required for internal scans");
       userId = String(body.service_actor_user_id);
-      authHeader = null; // never forward the gateway anon JWT as a user token
+      authHeader = null; // never forward the gateway key as a user token
     } else {
       if (!authHeader) throw new Error("No authorization header");
       const token = authHeader.replace("Bearer ", "");
