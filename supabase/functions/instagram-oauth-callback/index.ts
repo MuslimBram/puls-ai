@@ -3,6 +3,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { encryptForStorage } from "../_shared/token-utils.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { handlePagePool } from "../_shared/meta-page-pool.ts";
+import { facebookPageChannel, poolPages, type PreparedPage, upsertSocialChannel } from "../_shared/social-channel.ts";
 
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: false });
 const json = (req: Request, body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -22,16 +24,7 @@ type OAuthStateRow = {
 };
 
 /** A Facebook Page waiting for the user's choice; its token is already encrypted. */
-type PendingPage = {
-  id: string;
-  name: string | null;
-  category: string | null;
-  token: string;
-  facebook_user_id: string | null;
-  // Name of the Facebook account that authorized; labels the channel.
-  facebook_user_name?: string | null;
-  instagram: { id: string; username: string | null; name: string | null; profile_picture_url: string | null } | null;
-};
+type PendingPage = PreparedPage;
 
 const publicPage = (p: PendingPage) => ({
   id: p.id,
@@ -41,64 +34,6 @@ const publicPage = (p: PendingPage) => ({
   instagram_username: p.instagram?.username ?? null,
   profile_picture_url: p.instagram?.profile_picture_url ?? null,
 });
-
-async function upsertSocialChannel(
-  sb: ReturnType<typeof createClient>,
-  input: {
-    userId: string;
-    workspaceId: string;
-    businessId: string; // R111-C1: Add business_id parameter
-    channelType: "facebook" | "instagram";
-    channelName: string;
-    settings: Record<string, unknown>;
-    credentials: Record<string, string>;
-    providerMetadata: Record<string, unknown>;
-    // Which settings key identifies this account (page_id / instagram_account_id).
-    // A Page or account already connected for this business is refreshed; any
-    // other one gets its own channel, so Pages from several Facebook accounts
-    // and several businesses live side by side instead of replacing each other.
-    matchKey: "page_id" | "instagram_account_id";
-  },
-) {
-  const matchValue = String(input.settings[input.matchKey] ?? "");
-  const { data: existing, error: findError } = await sb
-    .from("channels")
-    .select("id")
-    .eq("workspace_id", input.workspaceId)
-    .eq("business_id", input.businessId)
-    .eq("channel_type", input.channelType)
-    .eq(`settings->>${input.matchKey}`, matchValue)
-    .limit(1)
-    .maybeSingle();
-  if (findError) throw findError;
-
-  const common = {
-    user_id: input.userId,
-    workspace_id: input.workspaceId,
-    business_id: input.businessId, // R111-C1: Include business_id (REQUIRED)
-    channel_type: input.channelType,
-    channel_name: input.channelName,
-    connection_mode: "professional",
-    account_type: "business",
-    is_enabled: true,
-    connection_status: "connected",
-    last_error: null,
-    settings: input.settings,
-    credentials_encrypted: input.credentials,
-    provider_metadata: input.providerMetadata,
-    updated_at: new Date().toISOString(),
-  };
-
-  if (existing?.id) {
-    const { error } = await sb.from("channels").update(common).eq("id", existing.id).eq("workspace_id", input.workspaceId);
-    if (error) throw error;
-    return existing.id as string;
-  }
-
-  const { data: created, error } = await sb.from("channels").insert(common).select("id").single();
-  if (error || !created) throw error || new Error("Failed to create channel");
-  return created.id as string;
-}
 
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: getCors(req) });
@@ -117,7 +52,15 @@ serve(async (req: Request) => {
     if (authError || !user) return json(req, { error: "Unauthorized" }, 401);
 
     const body = await req.json() as Record<string, unknown>;
-    const code = String(body.code ?? "").trim();
+
+    // The Owners' Facebook Page list (see _shared/meta-page-pool.ts).
+    const action = String(body.action ?? "");
+    if (action.startsWith("pool_")) {
+      const result = await handlePagePool(sb, user, action, body);
+      return json(req, result.body, result.status);
+    }
+
+    const code =String(body.code ?? "").trim();
     const state = String(body.state ?? "").trim();
     const redirectUri = String(body.redirect_uri ?? "").trim();
     // Second step of a multi-Page connection: the user picked one of the waiting Pages.
@@ -158,25 +101,8 @@ serve(async (req: Request) => {
         userId: user.id,
         workspaceId,
         businessId, // R111-C1: Pass business_id
-        channelType: "facebook",
-        // The account name tells apart Pages that come from different Facebook logins.
-        channelName: page.facebook_user_name
-          ? `${page.name || "Facebook"} · ${page.facebook_user_name}`
-          : (page.name || "Facebook"),
-        matchKey: "page_id",
-        settings: {
-          page_id: page.id,
-          instagram_account_id: page.instagram?.id ?? null,
-        },
-        credentials: { page_access_token: page.token },
-        providerMetadata: {
-          page_name: page.name,
-          page_category: page.category,
-          instagram_username: page.instagram?.username ?? null,
-          oauth_provider: "facebook",
-          facebook_user_id: page.facebook_user_id,
-          facebook_user_name: page.facebook_user_name ?? null,
-        },
+        // The channel name carries the Facebook account name, to tell logins apart.
+        ...facebookPageChannel(page),
       });
       await sb.from("oauth_states").delete().eq("state", state).eq("user_id", user.id);
       return json(req, {
@@ -263,6 +189,22 @@ serve(async (req: Request) => {
           profile_picture_url: p.instagram_business_account.profile_picture_url ?? null,
         } : null,
       })));
+
+      // The Owners (super_admin) load every Page into one shared list and later
+      // give each business its own Page from the "Faqet Facebook" screen.
+      const { data: isOwner } = await sb.rpc("has_role", { _user_id: user.id, _role: "super_admin" });
+      if (isOwner) {
+        const pooled = await poolPages(sb, user.id, prepared);
+        await sb.from("oauth_states").delete().eq("state", state).eq("user_id", user.id);
+        return json(req, {
+          ok: true,
+          channel_type: "facebook",
+          pooled: true,
+          page_count: prepared.length,
+          refreshed_channels: pooled.refreshed,
+          facebook_user_name: facebookUser.name ?? null,
+        });
+      }
 
       if (prepared.length === 1) return await connectPage(prepared[0], 1);
 
