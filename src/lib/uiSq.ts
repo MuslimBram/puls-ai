@@ -626,6 +626,22 @@ export const UI_SQ: Record<string, string> = {
   "Upload a .zip plugin archive.": "Ngarko një shtesë në formatin .zip.",
   "The file is over the 10 MB limit.": "Skedari kalon kufirin 10 MB.",
   "Help me create a plugin for my business. Ask me what it should do.": "Më ndihmo të krijoj një shtesë për biznesin tim. Më pyet çfarë duhet të bëjë.",
+  "Generation failed": "Gjenerimi dështoi",
+  "The video is being made. This can take a few minutes…": "Videoja po krijohet. Mund të zgjasë disa minuta…",
+  "Generating…": "Po gjenerohet…",
+  "Download": "Shkarko",
+  "Text": "Tekst",
+  "Voice": "Zë",
+  "Describe the image you want…": "Përshkruaj imazhin që dëshiron…",
+  "Describe the video scene (about 6 seconds)…": "Përshkruaj skenën e videos (rreth 6 sekonda)…",
+  "Write the text LEAH should read aloud…": "Shkruaj tekstin që LEAH do ta lexojë me zë…",
+  "Create image": "Krijo imazh",
+  "Visualize anything": "Vizualizo çdo gjë",
+  "Create video": "Krijo video",
+  "A short clip from a description": "Një klip i shkurtër nga një përshkrim",
+  "Create voice": "Krijo zë",
+  "Turn text into speech": "Ktheje tekstin në të folur",
+  "What LEAH creates": "Çfarë krijon LEAH",
 };
 
 export const trUi = (text: string, lang?: string) => (lang?.startsWith("sq") ? UI_SQ[text] ?? text : text);
