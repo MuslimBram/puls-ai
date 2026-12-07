@@ -18,7 +18,8 @@ type MediaJob = { id: string; kind: MediaKind; status: string; output_path: stri
 type ToolCallSummary = { connector: string; tool: string; access: "read" | "write"; status: string };
 type Message = { role: "user" | "assistant"; content: string; media?: MediaJob; at?: string; tools?: ToolCallSummary[] };
 type PendingAction = { id: string; connector_name: string; tool_name: string; tool_title: string | null; description: string; arguments: Record<string, unknown>; expires_at: string };
-type ChatReply = { text?: string; error?: string; thread_id?: string; pending_action?: PendingAction; tool_calls?: ToolCallSummary[]; connector_errors?: Array<{ connector: string; code: string }> };
+type ChatReply = { text?: string; error?: string; thread_id?: string; provider?: string; pending_action?: PendingAction; tool_calls?: ToolCallSummary[]; connector_errors?: Array<{ connector: string; code: string }>; switched_from?: Array<{ provider: string; reason: "no_credit" | "invalid_key" | "forbidden" }> };
+const PROVIDER_NAMES: Record<string, string> = { anthropic: "Anthropic Claude", openai: "OpenAI", gemini: "Google Gemini", deepseek: "DeepSeek", mistral: "Mistral", groq: "Groq", xai: "xAI Grok", kimi: "Kimi", zai: "Z.ai GLM", openrouter: "OpenRouter", cerebras: "Cerebras", fireworks: "Fireworks" };
 type Mode = "text" | MediaKind;
 
 function MediaResult({ job }: { job: MediaJob }) {
@@ -337,6 +338,13 @@ ${p.text}`).join("\n\n---\n\n");
   const applyReply = async (data: ChatReply | null) => {
     if (data?.connector_errors?.length) {
       toast.warning(`Disa shtesa nuk u lidhën: ${data.connector_errors.map((e) => `${e.connector} (${e.code})`).join(", ")}`);
+    }
+    if (data?.switched_from?.length && data.text) {
+      // The AI the user picked had no credit or its key failed; LEAH answered
+      // with another one. Owners and admins also get a notification.
+      const why = { no_credit: "i mbaruan kreditet", invalid_key: "çelësi nuk pranohet", forbidden: "çelësi nuk ka leje" } as const;
+      const list = data.switched_from.map((s) => `${PROVIDER_NAMES[s.provider] ?? s.provider} (${why[s.reason] ?? s.reason})`).join(", ");
+      toast.warning(`${list}. LEAH vazhdoi me ${PROVIDER_NAMES[data.provider ?? ""] ?? data.provider ?? "një AI tjetër"}.`, { duration: 9000 });
     }
     if (data?.thread_id) setThreadId(data.thread_id);
     if (data?.pending_action) {
