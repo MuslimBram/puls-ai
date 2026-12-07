@@ -51,6 +51,7 @@ const Leads = lazy(() => import("./pages/Leads"));
 const Keywords = lazy(() => import("./pages/Keywords"));
 const Channels = lazy(() => import("./pages/Channels"));
 const OAuthCallback = lazy(() => import("./pages/OAuthCallback"));
+const FaqetFacebook = lazy(() => import("./pages/FaqetFacebook"));
 const ConnectionsHub = lazy(() => import("./pages/ConnectionsHub"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const Subscription = lazy(() => import("./pages/Subscription"));
@@ -298,6 +299,7 @@ const App = () => (
                 <Route path="/leads" element={<PermissionPage permission="canViewCRM"><Leads /></PermissionPage>} />
                 <Route path="/keywords" element={<PermissionPage permission="canViewAnalytics"><Keywords /></PermissionPage>} />
                 <Route path="/channels" element={<PermissionPage permission="canConnectChannels"><Channels /></PermissionPage>} />
+                <Route path="/faqet-facebook" element={<ProtectedPage><FaqetFacebook /></ProtectedPage>} />
                 <Route path="/connections" element={<PermissionPage permission="canConnectChannels"><ConnectionsHub /></PermissionPage>} />
                 <Route path="/connected-accounts" element={<PermissionPage permission="canConnectChannels"><ConnectedAccounts /></PermissionPage>} />
                 <Route path="/analytics" element={<PermissionPage permission="canViewAnalytics"><Analytics /></PermissionPage>} />
