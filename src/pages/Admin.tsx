@@ -14,6 +14,7 @@ import { useIsAdmin, useAdminData, useAdminActions } from "@/hooks/useAdmin";
 import { useAdminPartners } from "@/hooks/useAdminPartners";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
+import { AdminLeadsGrouped } from "@/components/admin/AdminLeadsGrouped";
 import { Users, Building2, Target, Radio, DollarSign, Save, Activity, Rocket, Shield, Briefcase, Wallet, AlertTriangle, Server, ListChecks, Skull, ScanSearch, FileText, Handshake, CheckCircle, XCircle, Ban, RotateCcw, ShieldPlus, Globe, Plug } from "lucide-react";
 import { format } from "date-fns";
 import { AdminSystemHealth } from "@/components/AdminSystemHealth";
@@ -339,25 +340,7 @@ const Admin = () => {
           </TabsContent>
 
           <TabsContent value="leads">
-            <Card>
-              <CardContent className="pt-4">
-                {leads.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">No leads</p>
-                ) : (
-                  <div className="space-y-2">
-                    {leads.slice(0, 50).map((l) => (
-                      <div key={l.id} className="flex items-center justify-between rounded-lg border border-border p-3">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm text-foreground line-clamp-1">{l.message_content}</p>
-                          <p className="text-xs text-muted-foreground">{l.source_name}</p>
-                        </div>
-                        <Badge variant="secondary">{Math.round(Number(l.intent_score) * 100)}%</Badge>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+            <AdminLeadsGrouped leads={leads as any} businesses={businesses as any} />
           </TabsContent>
 
           <TabsContent value="channels">
@@ -369,12 +352,20 @@ const Admin = () => {
                   <div className="space-y-2">
                     {channels.map((ch) => (
                       <div key={ch.id} className="flex items-center justify-between rounded-lg border border-border p-3">
-                        <span className="text-sm font-medium text-foreground">{ch.channel_name}</span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground">{ch.channel_name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {(businesses as any[]).find((b) => b.workspace_id === (ch as any).workspace_id)?.business_name || "Biznes pa profil"}
+                          </p>
+                        </div>
                         <div className="flex items-center gap-2">
                           <Badge variant="secondary">{ch.channel_type}</Badge>
-                          <Badge variant={ch.is_enabled ? "default" : "outline"}>
-                            {ch.is_enabled ? "Active" : "Disabled"}
-                          </Badge>
+                          {/* "Active" only when the channel is enabled AND really connected. */}
+                          {ch.is_enabled && (ch as any).connection_status === "connected" ? (
+                            <Badge>Connected</Badge>
+                          ) : (
+                            <Badge variant="outline">{!ch.is_enabled ? "Disabled" : "Not connected"}</Badge>
+                          )}
                         </div>
                       </div>
                     ))}
