@@ -661,6 +661,24 @@ export const UI_SQ: Record<string, string> = {
   "your workspace key": "çelësi yt i biznesit",
   "Pulse AI platform": "Platforma Pulse AI",
   "Connect another AI with an API key": "Lidh një AI tjetër me çelës API",
+  // ── AI Scanner ──
+  "AI Scanner": "Skaneri AI", "Last scan": "Skanimi i fundit", "Running": "Në punë",
+  "Partially completed": "Përfunduar pjesërisht", "Nothing to scan yet": "Ende s'ka çfarë të skanohet",
+  "pages": "faqe", "competitors": "konkurrentë", "audience messages": "mesazhe nga audienca",
+  "suggested posts": "postime të sugjeruara", "messages": "mesazhe", "Suggested": "Sugjeruar",
+  "The scanner has not run for this business yet. It runs automatically according to your plan.":
+    "Skaneri ende nuk ka punuar për këtë biznes. Punon vetë, sipas planit tuaj.",
+  "What your audience asks for": "Çfarë kërkon audienca juaj",
+  "Suggested posts: where and when": "Postime të sugjeruara: ku dhe kur",
+  "No suggested posts waiting.": "Nuk ka postime të sugjeruara në pritje.",
+  "Add to calendar": "Shto në kalendar", "Added to the calendar as a draft": "U shtua në kalendar si draft",
+  "Connect a social network first": "Lidhni fillimisht një rrjet social",
+  "No recommended time": "Pa orë të rekomanduar", "time has passed": "ora ka kaluar",
+  "sources from the scan": "burime nga skanimi",
+  "Based on measured engagement of your past posts": "Sipas ndërveprimit të matur në postimet tuaja të mëparshme",
+  "When your audience writes on this channel": "Kur audienca ju shkruan në këtë kanal",
+  "When your audience writes across channels": "Kur audienca ju shkruan në të gjitha kanalet",
+  "Not enough data yet to recommend a time": "Ende nuk ka mjaft të dhëna për të rekomanduar një orë",
 };
 
 export const trUi = (text: string, lang?: string) => (lang?.startsWith("sq") ? UI_SQ[text] ?? text : text);

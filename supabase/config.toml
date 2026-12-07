@@ -1,6 +1,10 @@
 project_id = "wlvlgghqwwhhqaqqopml"
 
 [functions]
+  # Gateway JWT off: the function authenticates itself (user JWT via getUser,
+  # or X-Cron-Secret for the AI Scanner tick from pg_cron).
+  [functions.generate-ai-suggestions]
+    verify_jwt = false
   [functions.visitor-locale]
     verify_jwt = false
   [functions.job-worker]
