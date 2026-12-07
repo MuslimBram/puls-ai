@@ -87,7 +87,7 @@ serve(async (req) => {
       });
     }
 
-    // ===== INTERNAL SCAN: one competitor, called by ai-scanner-worker =====
+    // ===== INTERNAL SCAN: one competitor, called by the AI Scanner tick (generate-ai-suggestions) =====
     // Authorized only by X-Cron-Secret; scoped to the workspace the worker is scanning.
     if (action === "scan_competitor_internal") {
       if (!hasCronSecretHeader(req)) {

@@ -1,7 +1,9 @@
 /**
- * ai-scanner-worker — AI Scanner periodik i Pulse AI.
+ * scanner.ts — AI Scanner periodik i Pulse AI (brenda generate-ai-suggestions).
  *
- * Thirret nga pg_cron ('ai-scanner-hourly', çdo orë) me X-Cron-Secret.
+ * Thirret nga pg_cron ('ai-scanner-hourly', çdo orë) me X-Cron-Secret dhe
+ * body {"action":"scanner_tick"}. Projekti ka arritur kufirin e numrit të
+ * edge functions, ndaj skaneri jeton këtu dhe jo në një funksion më vete.
  * Për çdo workspace që e ka radhën (paketë e vlefshme + kadenca e planit ka kaluar,
  * shih public.ai_scanner_due_workspaces):
  *
@@ -18,7 +20,6 @@
  *
  * Asgjë nuk shpiket: pa material → kalimi shënohet 'skipped' dhe nuk thirret AI.
  */
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 
 import { getServiceKey } from "../_shared/admin-client.ts";
@@ -526,7 +527,7 @@ async function savePostSuggestions(
       confidence: Math.min(90, 40 + 10 * p.evidence.length),
       impact_estimate: messageEvidence >= 3 ? "High" : "Medium",
       status: "pending",
-      source_signal: "ai-scanner-worker",
+      source_signal: "ai-scanner",
       action_payload: {
         focus: "posts",
         scanner_run_id: runId,
@@ -552,7 +553,8 @@ async function savePostSuggestions(
   return rows.length;
 }
 
-serve(async (req) => {
+/** Një kalim i skanerit: merr workspace-et që e kanë radhën dhe i përpunon. */
+export async function runScannerTick(req: Request, body: Record<string, unknown>): Promise<Response> {
   const fail = requireCronAuth(req);
   if (fail) return new Response(fail.body, { status: fail.status, headers: { "Content-Type": "application/json" } });
 
@@ -561,7 +563,6 @@ serve(async (req) => {
   const sb = createClient(SUPABASE_URL, getServiceKey() ?? "", { auth: { persistSession: false } });
 
   try {
-    const body = await req.json().catch(() => ({}));
     const limit = Math.max(1, Math.min(10, Number(body?.limit) || 3));
 
     await sb.rpc("ai_scanner_release_stale_runs");
@@ -575,7 +576,7 @@ serve(async (req) => {
     }
     return json({ ok: true, due: due?.length ?? 0, processed: results.length, results, duration_ms: Date.now() - started });
   } catch (e) {
-    console.error("ai-scanner-worker error:", e);
+    console.error("ai-scanner tick error:", e);
     return json({ ok: false, error: e instanceof Error ? e.message : String(e) }, 500);
   }
-});
+}

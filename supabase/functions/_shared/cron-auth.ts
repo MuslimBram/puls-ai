@@ -37,7 +37,7 @@ export function requireInternalSecret(req: Request): AuthFail {
   return null;
 }
 
-// Service-to-service call from an internal worker (e.g. ai-scanner-worker) to a
+// Service-to-service call from an internal worker (e.g. the AI Scanner tick) to a
 // function that the gateway still JWT-verifies. The gateway is satisfied by the
 // anon JWT in Authorization; the real authorization is the X-Cron-Secret header,
 // checked here. Returns true only when the header matches CRON_SECRET exactly.

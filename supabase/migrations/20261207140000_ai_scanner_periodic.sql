@@ -4,7 +4,8 @@
 --   1. ai_scanner_plan_settings  – sa shpesh skanohet dhe sa burime/sugjerime lejohen sipas planit.
 --   2. ai_scanner_runs           – një rresht për çdo kalim të skanerit (çfarë u skanua, çfarë u gjet).
 --   3. ai_scanner_due_workspaces – workspace-et që i ka radha (paketë e vlefshme + kadencë e kaluar).
---   4. pg_cron 'ai-scanner-hourly' – thërret edge function 'ai-scanner-worker' çdo orë me CRON_SECRET.
+--   4. pg_cron 'ai-scanner-hourly' – thërret generate-ai-suggestions {action:scanner_tick} çdo orë me CRON_SECRET.
+--      (Jo funksion i veçantë: projekti ka arritur kufirin e numrit të edge functions.)
 --
 -- Rregull: skaneri përdor vetëm përmbajtje reale të skanuar (faqe, mesazhe, konkurrentë).
 -- Asgjë nuk shpiket; kur s'ka të dhëna, rezultati mbetet bosh.
@@ -185,8 +186,8 @@ select cron.schedule(
   '17 * * * *',
   $cron$
   SELECT net.http_post(
-    url     := 'https://wlvlgghqwwhhqaqqopml.supabase.co/functions/v1/ai-scanner-worker',
-    body    := '{"source":"pg_cron"}'::jsonb,
+    url     := 'https://wlvlgghqwwhhqaqqopml.supabase.co/functions/v1/generate-ai-suggestions',
+    body    := '{"source":"pg_cron","action":"scanner_tick"}'::jsonb,
     params  := '{}'::jsonb,
     headers := jsonb_build_object('Content-Type','application/json','x-cron-secret',get_cron_secret()),
     timeout_milliseconds := 150000

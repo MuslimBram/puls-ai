@@ -385,7 +385,7 @@ serve(async (req) => {
     }
 
     // ===== STANDARD SCAN FLOW =====
-    // Two callers: a signed-in user (browser), or ai-scanner-worker acting for the
+    // Two callers: a signed-in user (browser), or the AI Scanner tick acting for the
     // workspace owner (X-Cron-Secret + service_actor_user_id). In both cases the
     // actor must still hold a workspace role — checked below.
     const internalCall = hasCronSecretHeader(req);

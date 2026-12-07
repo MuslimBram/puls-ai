@@ -5,6 +5,7 @@ import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
 import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
 import { hasCronSecretHeader } from "../_shared/cron-auth.ts";
+import { runScannerTick } from "./scanner.ts";
 import {
   busiestPlatform,
   connectedPostablePlatforms,
@@ -98,7 +99,12 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: getCors(req) });
 
   try {
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
+
+    // AI Scanner periodik (pg_cron, X-Cron-Secret). Jeton këtu sepse projekti
+    // ka arritur kufirin e numrit të edge functions.
+    if (body?.action === "scanner_tick") return await runScannerTick(req, body);
+
     const { focus } = body;
     if (!focus || !(focus in ACTION_TYPE)) {
       throw new Error(`focus must be one of: ${Object.keys(ACTION_TYPE).join(", ")}`);
