@@ -2,7 +2,7 @@
 // (Anthropic Messages API and OpenAI Chat Completions). The transcript is kept
 // in the provider's own message format so a paused loop can be resumed after
 // the user confirms a write action.
-import { ProviderKnownError, ProviderUnknownOutcomeError, type ProviderUsage } from "./leah-provider-client.ts";
+import { ProviderUnknownOutcomeError, providerFailure, type ProviderUsage } from "./leah-provider-client.ts";
 
 export type ToolProvider = "anthropic" | "openai";
 export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
@@ -24,16 +24,6 @@ export function initialMessages(_provider: ToolProvider, user: string): unknown[
   return [{ role: "user", content: user }];
 }
 
-function statusCode(status: number) {
-  if (status === 400) return "bad_request";
-  if (status === 401) return "invalid_credential";
-  if (status === 402) return "payment_required";
-  if (status === 403) return "forbidden";
-  if (status === 404) return "model_or_endpoint_not_found";
-  if (status === 429) return "rate_limited";
-  if (status >= 500) return "provider_5xx";
-  return "provider_http_error";
-}
 
 function n(v: unknown): number | null { return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null; }
 function usageOf(a: unknown, b: unknown): ProviderUsage {
@@ -54,7 +44,7 @@ async function post(provider: ToolProvider, url: string, headers: Record<string,
   } catch {
     throw new ProviderUnknownOutcomeError(provider);
   }
-  if (!response.ok) throw new ProviderKnownError(provider, response.status, statusCode(response.status));
+  if (!response.ok) throw await providerFailure(provider, response);
   let data: Record<string, unknown>;
   try {
     data = await response.json();

@@ -10,7 +10,13 @@ import type { LeahSession } from "./leah-session.ts";
 import type { LeahProviderId, ProviderUsage } from "./leah-provider-client.ts";
 import { errorCode, finishToolAudit, loadActiveConnectors, openConnectorToolset, startToolAudit, type ConnectorToolset, type ExposedTool } from "./leah-connector-tools.ts";
 import { addUsage, initialMessages, isToolProvider, toolStep, withToolResult, type ToolCall, type ToolProvider } from "./leah-tool-loop.ts";
-import { ProviderKnownError } from "./leah-provider-client.ts";
+import { canTryNextProvider, clearKeyProblem, reportKeyProblem, type ProviderSwitch } from "./leah-ai-alerts.ts";
+
+/** Tell the user which AI ran out and that LEAH carried on with another. */
+function withSwitches(reply: Reply, switched: ProviderSwitch[]): Reply {
+  if (switched.length && reply[0] < 300) reply[1].switched_from = switched;
+  return reply;
+}
 
 export type ChatCandidate = { provider: LeahProviderId; model: string; apiKey: string; source: "byok" | "platform" };
 type ToolCallSummary = { connector: string; tool: string; access: "read" | "write"; status: string };
@@ -196,21 +202,23 @@ export async function runConnectorChat(admin: SupabaseClient, session: LeahSessi
     const system = [input.baseSystem, toolSystemNote(toolset)].join("\n\n");
     const calls: ToolCallSummary[] = [];
     let lastError: unknown = null;
+    const switched: ProviderSwitch[] = [];
     for (const candidate of toolCandidates) {
       const ctx: LoopContext = { admin, session, candidate: { ...candidate, provider: candidate.provider as ToolProvider }, system, toolset, userText: input.userText, ensureThread, startedAt, calls };
       try {
         const outcome = await runLoop(ctx, { messages: initialMessages(ctx.candidate.provider, input.userPayload), usage: EMPTY_USAGE, threadId });
+        await clearKeyProblem(admin, candidate.source, session.workspaceId, candidate.provider);
         if (outcome.kind === "too_large") return [413, { error: "The conversation is too long to pause for confirmation" }];
-        if (outcome.kind === "pending") return pendingReply(outcome, await ensureThread(), candidate, calls, toolset);
+        if (outcome.kind === "pending") return withSwitches(pendingReply(outcome, await ensureThread(), candidate, calls, toolset), switched);
         if (!outcome.text.trim()) continue;
-        return await saveExchange(admin, session, { threadId: await ensureThread(), userText: input.userText, text: outcome.text.trim(), used: candidate, usage: outcome.usage, providerRequestId: outcome.providerRequestId, attachments: input.attachments, calls, toolset });
+        return withSwitches(await saveExchange(admin, session, { threadId: await ensureThread(), userText: input.userText, text: outcome.text.trim(), used: candidate, usage: outcome.usage, providerRequestId: outcome.providerRequestId, attachments: input.attachments, calls, toolset }), switched);
       } catch (error) {
         lastError = error;
-        // Another platform key only when no tool ran yet and the failure is a
-        // credential, quota or model error.
-        const retryable = calls.length === 0 && candidate.source === "platform" && error instanceof ProviderKnownError &&
-          [400, 401, 402, 403, 404, 429].includes(error.status);
-        if (!retryable) throw error;
+        // The next AI (the business's other keys, then Pulse AI's) only when no
+        // tool ran yet and the failure is a credential, credit or model error.
+        if (calls.length > 0 || !canTryNextProvider(error)) throw error;
+        const problem = await reportKeyProblem(admin, candidate.source, session.workspaceId, candidate.provider, error);
+        if (problem && !switched.some((s) => s.provider === problem.provider)) switched.push(problem);
       }
     }
     if (lastError) throw lastError;

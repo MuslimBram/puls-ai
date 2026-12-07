@@ -278,6 +278,17 @@ export default function LeahProviderSettings() {
           </AlertDescription>
         </Alert>
 
+        <Alert>
+          <KeyRound className="h-4 w-4" />
+          <AlertTitle>Përdorni AI-në që e keni paguar vetë</AlertTitle>
+          <AlertDescription>
+            Lidhni me LEAH llogarinë tuaj te OpenAI, Anthropic, Gemini ose një AI tjetër: pagesa bëhet
+            drejtpërdrejt te ofruesi, veç nga Pulse AI. Nëse një AI mbetet pa kredite ose çelësi nuk punon,
+            LEAH kalon vetë te AI-ja tjetër që keni lidhur, pa e ndërprerë punën, dhe pronari e adminët
+            marrin njoftim.
+          </AlertDescription>
+        </Alert>
+
         {errorMessage && (
           <Alert variant="destructive" aria-live="assertive">
             <AlertCircle className="h-4 w-4" />

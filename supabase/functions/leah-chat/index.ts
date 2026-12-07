@@ -5,6 +5,7 @@ import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { handleLeahMedia } from "../_shared/leah-media.ts";
 import { handleToolConfirmation, runConnectorChat, type ChatCandidate } from "../_shared/leah-chat-tools.ts";
 import { generateProvider, listProviderModels, parseProviderId, ProviderKnownError, ProviderUnknownOutcomeError, type LeahProviderId } from "../_shared/leah-provider-client.ts";
+import { canTryNextProvider, clearKeyProblem, reportKeyProblem, type ProviderSwitch } from "../_shared/leah-ai-alerts.ts";
 
 // Pulse AI platform keys (Supabase secrets) and the default model for each.
 // A model can be overridden with LEAH_<PROVIDER>_DEFAULT_MODEL.
@@ -118,25 +119,34 @@ serve(async (req) => {
       ? validBindings.find((row) => row.provider === requestedProvider)
       : validBindings.find((row) => row.provider === "openai") ?? validBindings[0];
 
-    // Candidates to try, in order. A workspace's own key (BYOK, Vault) always
-    // comes first. Without one, Pulse AI's platform keys are used when the
-    // workspace is allowed managed AI: platform Owner/Admins, or an entitlement
-    // in managed/hybrid mode.
+    // Candidates to try, in order, so the work goes on when one AI has no
+    // credit or its key stops working:
+    //   1. the AI the user picked (the business's own key, or Pulse AI's);
+    //   2. the business's other connected AIs (BYOK, Vault);
+    //   3. Pulse AI's platform AIs, when the workspace may use managed AI
+    //      (platform Owner/Admins, or an entitlement in managed/hybrid mode).
     const candidates: Array<{ provider: LeahProviderId; model: string; apiKey: string; source: "byok" | "platform" }> = [];
-    if (binding) {
-      const { data: secret, error: secretError } = await admin.rpc("leah_vault_read_for_runtime", { _workspace_id: session.workspaceId, _user_id: session.userId, _secret_id: binding.secret_id, _execution_id: null });
-      if (secretError) throw secretError;
-      if (typeof secret !== "string" || !secret) throw new Error("Secret unavailable");
-      candidates.push({ provider: parseProviderId(binding.provider), model: binding.model, apiKey: secret, source: "byok" });
-    } else {
-      if (managedAllowed) candidates.push(...platformCandidates(requestedProvider));
-      if (candidates.length === 0) {
-        return json(req, {
-          error: requestedProvider
-            ? "The requested LEAH provider is not active and validated for this workspace"
-            : "No active validated LEAH provider binding",
-        }, requestedProvider ? 409 : 404);
+    const byokOrder = binding ? [binding, ...validBindings.filter((row) => row !== binding)] : validBindings;
+    const byok: typeof candidates = [];
+    for (const row of byokOrder.slice(0, 6)) {
+      const { data: secret, error: secretError } = await admin.rpc("leah_vault_read_for_runtime", { _workspace_id: session.workspaceId, _user_id: session.userId, _secret_id: row.secret_id, _execution_id: null });
+      if (secretError || typeof secret !== "string" || !secret) {
+        console.warn("[leah-chat] workspace key unavailable", row.provider, secretError?.code ?? "empty");
+        continue;
       }
+      byok.push({ provider: parseProviderId(row.provider), model: row.model, apiKey: secret, source: "byok" });
+    }
+    const platform = managedAllowed
+      ? [...platformCandidates(requestedProvider), ...(requestedProvider ? platformCandidates("").filter((c) => c.provider !== requestedProvider) : [])]
+      : [];
+    if (binding || !requestedProvider) candidates.push(...byok, ...platform);
+    else candidates.push(...platform.filter((c) => c.provider === requestedProvider), ...byok, ...platform.filter((c) => c.provider !== requestedProvider));
+    if (candidates.length === 0) {
+      return json(req, {
+        error: requestedProvider
+          ? "The requested LEAH provider is not active and validated for this workspace"
+          : "No active validated LEAH provider binding",
+      }, requestedProvider ? 409 : 404);
     }
 
     const { data: history, error: historyError } = await admin
@@ -187,19 +197,21 @@ serve(async (req) => {
     let result: Awaited<ReturnType<typeof generateProvider>> | null = null;
     let used = candidates[0];
     let lastError: unknown = null;
+    const switched: ProviderSwitch[] = [];
     for (const candidate of candidates) {
       try {
         result = await generateProvider({ provider: candidate.provider, apiKey: candidate.apiKey, model: candidate.model, system, user: userPayload, timeoutMs: 30000 });
         used = candidate;
+        await clearKeyProblem(admin, candidate.source, session.workspaceId, candidate.provider);
         if (result.valid && result.text.trim()) break;
         result = null;
       } catch (error) {
         lastError = error;
-        // Move to the next platform key only on credential, quota or model
-        // errors; an unknown outcome may already have been billed, so stop.
-        const retryable = candidate.source === "platform" && error instanceof ProviderKnownError &&
-          [400, 401, 402, 403, 404, 429].includes(error.status);
-        if (!retryable) throw error;
+        // Move to the next AI only on credential, credit or model errors; an
+        // unknown outcome may already have been billed, so stop.
+        if (!canTryNextProvider(error)) throw error;
+        const problem = await reportKeyProblem(admin, candidate.source, session.workspaceId, candidate.provider, error);
+        if (problem && !switched.some((s) => s.provider === problem.provider)) switched.push(problem);
       }
     }
     if (!result) {
@@ -253,6 +265,7 @@ serve(async (req) => {
       usage: result.usage,
       history_id: savedHistory.id,
       thread_id: threadId,
+      ...(switched.length ? { switched_from: switched } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Internal LEAH chat error";
