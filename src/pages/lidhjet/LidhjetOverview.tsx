@@ -20,7 +20,7 @@ export default function LidhjetOverview() {
       try {
         const { data, error } = await supabase
           .from("community_profiles")
-          .select("status, verification_status, under_review_until")
+          .select("verification_status, review_ends_at")
           .eq("user_id", user.id)
           .maybeSingle();
 
@@ -29,7 +29,7 @@ export default function LidhjetOverview() {
         }
 
         if (data) {
-          setProfileStatus(data.status);
+          setProfileStatus(data.verification_status || "pending");
         } else {
           setProfileStatus(null);
         }
