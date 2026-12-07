@@ -557,6 +557,7 @@ export default {
   // Badges
   badge: {
     comingSoon: "Soon",
+    free: "Free",
     beta: "Beta",
     new: "New",
   },
