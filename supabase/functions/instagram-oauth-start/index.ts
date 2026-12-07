@@ -73,11 +73,13 @@ serve(async (req) => {
         "pages_show_list",
         "pages_read_engagement",
         "pages_manage_metadata",
+        "pages_manage_posts",
         "pages_messaging",
-        "read_insights",
         "instagram_basic",
         "instagram_manage_comments",
         "instagram_manage_messages",
+        "instagram_content_publish",
+        "instagram_manage_insights",
       ].join(","));
     } else {
       const appId = Deno.env.get("INSTAGRAM_APP_ID") || Deno.env.get("META_APP_ID");
