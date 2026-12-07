@@ -2,7 +2,30 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createAdminClient } from "../_shared/admin-client.ts";
 import { resolveLeahSession, rejectWorkspaceInjection } from "../_shared/leah-session.ts";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
-import { generateProvider, parseProviderId, ProviderKnownError, ProviderUnknownOutcomeError } from "../_shared/leah-provider-client.ts";
+import { generateProvider, parseProviderId, ProviderKnownError, ProviderUnknownOutcomeError, type LeahProviderId } from "../_shared/leah-provider-client.ts";
+
+// Pulse AI platform keys (Supabase secrets) and the default model for each.
+// A model can be overridden with LEAH_<PROVIDER>_DEFAULT_MODEL.
+const PLATFORM_PROVIDERS: Array<{ provider: LeahProviderId; env: string[]; model: string }> = [
+  { provider: "anthropic", env: ["LEAH_ANTHROPIC_CODE_API_KEY", "ANTHROPIC_API_KEY"], model: "claude-sonnet-5-5" },
+  { provider: "deepseek", env: ["LEAH_DEEPSEEK_CODE_API_KEY", "DEEPSEEK_API_KEY"], model: "deepseek-chat" },
+  { provider: "gemini", env: ["LEAH_GEMINI_CODE_API_KEY", "GEMINI_API_KEY"], model: "gemini-2.5-flash" },
+  { provider: "openai", env: ["LEAH_OPENAI_CODE_API_KEY", "OPENAI_API_KEY", "OpenAI_API_keys"], model: "gpt-4o-mini" },
+  { provider: "zai", env: ["LEAH_ZAI_CODE_API_KEY", "ZAI_API_KEY"], model: "glm-4.6" },
+  { provider: "kimi", env: ["LEAH_KIMI_CODE_API_KEY", "KIMI_API_KEY"], model: "kimi-for-coding" },
+];
+
+function platformCandidates(requested: string) {
+  return PLATFORM_PROVIDERS
+    .filter((p) => !requested || p.provider === requested)
+    .map((p) => ({
+      provider: p.provider,
+      model: (Deno.env.get(`LEAH_${p.provider.toUpperCase()}_DEFAULT_MODEL`) ?? p.model).trim(),
+      apiKey: (p.env.map((name) => Deno.env.get(name)).find((v) => v && v.trim()) ?? "").trim(),
+      source: "platform" as const,
+    }))
+    .filter((c) => c.apiKey);
+}
 
 const admin = createAdminClient();
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: false });
@@ -54,16 +77,35 @@ serve(async (req) => {
     const binding = requestedProvider
       ? validBindings.find((row) => row.provider === requestedProvider)
       : validBindings.find((row) => row.provider === "openai") ?? validBindings[0];
-    if (!binding) {
-      return json(req, {
-        error: requestedProvider
-          ? "The requested LEAH provider is not active and validated for this workspace"
-          : "No active validated LEAH provider binding",
-      }, requestedProvider ? 409 : 404);
+
+    // Candidates to try, in order. A workspace's own key (BYOK, Vault) always
+    // comes first. Without one, Pulse AI's platform keys are used when the
+    // workspace is allowed managed AI: platform Owner/Admins, or an entitlement
+    // in managed/hybrid mode.
+    const candidates: Array<{ provider: LeahProviderId; model: string; apiKey: string; source: "byok" | "platform" }> = [];
+    if (binding) {
+      const { data: secret, error: secretError } = await admin.rpc("leah_vault_read_for_runtime", { _workspace_id: session.workspaceId, _user_id: session.userId, _secret_id: binding.secret_id, _execution_id: null });
+      if (secretError) throw secretError;
+      if (typeof secret !== "string" || !secret) throw new Error("Secret unavailable");
+      candidates.push({ provider: parseProviderId(binding.provider), model: binding.model, apiKey: secret, source: "byok" });
+    } else if (requestedProvider && validBindings.length > 0) {
+      return json(req, { error: "The requested LEAH provider is not active and validated for this workspace" }, 409);
+    } else {
+      let managedAllowed = isPlatformAdmin;
+      if (!managedAllowed) {
+        const { data: ent } = await admin.from("leah_workspace_entitlements")
+          .select("ai_funding_mode").eq("workspace_id", session.workspaceId).maybeSingle();
+        managedAllowed = ent?.ai_funding_mode === "managed" || ent?.ai_funding_mode === "hybrid";
+      }
+      if (managedAllowed) candidates.push(...platformCandidates(requestedProvider));
+      if (candidates.length === 0) {
+        return json(req, {
+          error: requestedProvider
+            ? "The requested LEAH provider is not active and validated for this workspace"
+            : "No active validated LEAH provider binding",
+        }, requestedProvider ? 409 : 404);
+      }
     }
-    const { data: secret, error: secretError } = await admin.rpc("leah_vault_read_for_runtime", { _workspace_id: session.workspaceId, _user_id: session.userId, _secret_id: binding.secret_id, _execution_id: null });
-    if (secretError) throw secretError;
-    if (typeof secret !== "string" || !secret) throw new Error("Secret unavailable");
 
     const { data: history, error: historyError } = await admin
       .from("leah_work_history")
@@ -90,15 +132,30 @@ serve(async (req) => {
     const attachmentContext = attachments.length
       ? `\\nAttached workspace files: ${attachments.map((item) => String((item as Record<string, unknown>).name || "file")).join(", ")}`
       : "";
-    const result = await generateProvider({
-      provider: parseProviderId(binding.provider),
-      apiKey: secret,
-      model: binding.model,
-      system,
-      user: (safeConversation.length ? JSON.stringify([...safeConversation, { role: "user", content: userText }]) : userText) + attachmentContext,
-      timeoutMs: 30000,
-    });
-    if (!result.valid || !result.text.trim()) return json(req, { error: "Invalid provider output" }, 502);
+    const userPayload = (safeConversation.length ? JSON.stringify([...safeConversation, { role: "user", content: userText }]) : userText) + attachmentContext;
+    let result: Awaited<ReturnType<typeof generateProvider>> | null = null;
+    let used = candidates[0];
+    let lastError: unknown = null;
+    for (const candidate of candidates) {
+      try {
+        result = await generateProvider({ provider: candidate.provider, apiKey: candidate.apiKey, model: candidate.model, system, user: userPayload, timeoutMs: 30000 });
+        used = candidate;
+        if (result.valid && result.text.trim()) break;
+        result = null;
+      } catch (error) {
+        lastError = error;
+        // Move to the next platform key only on credential, quota or model
+        // errors; an unknown outcome may already have been billed, so stop.
+        const retryable = candidate.source === "platform" && error instanceof ProviderKnownError &&
+          [400, 401, 402, 403, 404, 429].includes(error.status);
+        if (!retryable) throw error;
+      }
+    }
+    if (!result) {
+      if (lastError) throw lastError;
+      return json(req, { error: "Invalid provider output" }, 502);
+    }
+    const binding_ = { provider: used.provider, model: used.model };
 
     const { data: savedHistory, error: saveHistoryError } = await admin
       .from("leah_work_history")
@@ -107,8 +164,8 @@ serve(async (req) => {
         user_id: session.userId,
         user_message: userText,
         assistant_message: result.text.trim(),
-        provider: binding.provider,
-        model: binding.model,
+        provider: binding_.provider,
+        model: binding_.model,
         attachments,
       })
       .select("id, created_at")
@@ -117,8 +174,9 @@ serve(async (req) => {
 
     return json(req, {
       text: result.text.trim(),
-      provider: binding.provider,
-      model: binding.model,
+      provider: binding_.provider,
+      model: binding_.model,
+      key_source: used.source,
       provider_request_id: result.providerRequestId,
       usage: result.usage,
       history_id: savedHistory.id,

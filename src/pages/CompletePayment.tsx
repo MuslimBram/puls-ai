@@ -1,3 +1,4 @@
+import { trNow } from "@/lib/uiSq";
 import { useEffect, useState, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
@@ -471,7 +472,7 @@ const CompletePayment = () => {
             )}
             {allIsReferenceOnly && !isTrial && (
               <p className="text-xs text-muted-foreground">
-                The ALL price is for reference only. This payment method cannot settle in ALL, so you pay in {chargeCurrency}.
+                {trNow("The ALL price is for reference only. This payment method cannot settle in ALL, so you pay in")} {chargeCurrency}.
               </p>
             )}
             {!isTrial && (currentDuration?.months ?? 0) > 1 && (

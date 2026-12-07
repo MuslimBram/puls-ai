@@ -10,11 +10,16 @@ import { AlertTriangle, CreditCard, Lock, X } from "lucide-react";
 import { addDays, addMonths, differenceInDays } from "date-fns";
 import MemberAccessNotice from "@/components/MemberAccessNotice";
 import { memberPageInfo } from "@/lib/memberPages";
+import { useTr } from "@/lib/uiSq";
+import { useTranslation } from "react-i18next";
 
 export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, loading } = useAuth();
   const location = useLocation();
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const tr = useTr();
+  const { i18n } = useTranslation();
+  const locale = i18n.language?.startsWith("sq") ? "sq-AL" : i18n.language || "en";
 
   const { data: subscription, isLoading: subLoading } = useQuery({
     queryKey: ["subscription-payment-status", user?.id],
@@ -99,18 +104,17 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
         <div className="flex min-h-screen items-center justify-center bg-background p-6">
           <div className="max-w-md space-y-4 rounded-xl border border-border bg-card p-6 text-center">
             <Lock className="mx-auto h-10 w-10 text-primary" />
-            <h1 className="text-xl font-semibold text-foreground">Prova falas ka përfunduar</h1>
+            <h1 className="text-xl font-semibold text-foreground">{tr("Your free trial has ended")}</h1>
             <p className="text-sm text-muted-foreground">
-              7 ditët falas kanë mbaruar. Për të përdorur Pulse AI zgjidh një paketë.
-              Llogaria dhe lidhjet ruhen deri më{" "}
-              <strong>{deletionDate ? deletionDate.toLocaleDateString("sq-AL") : "—"}</strong>; pas kësaj fshihen nga Pulse AI.
+              {tr("The 7 free days are over. Choose a package to keep using Pulse AI. Your account and links are kept until")}{" "}
+              <strong>{deletionDate ? deletionDate.toLocaleDateString(locale) : "—"}</strong>{tr("; after that they are deleted from Pulse AI.")}
             </p>
             <div className="flex flex-col gap-2">
               <Button onClick={() => (window.location.href = "/complete-payment")}>
-                <CreditCard className="mr-2 h-4 w-4" /> Zgjidh paketën
+                <CreditCard className="mr-2 h-4 w-4" /> {tr("Choose a package")}
               </Button>
               <Button variant="outline" onClick={() => (window.location.href = "/lidhjet")}>
-                Lidhjet (falas)
+                {tr("Lidhjet (free)")}
               </Button>
             </div>
           </div>
@@ -131,10 +135,10 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
               <div className="flex items-center gap-2 text-sm text-amber-800 dark:text-amber-200">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>
-                  <strong>Prova falas ka përfunduar.</strong>{" "}
+                  <strong>{tr("Your free trial has ended.")}</strong>{" "}
                   {daysUntilDeletion > 0
-                    ? `Llogaria fshihet automatikisht pas ${daysUntilDeletion} ditësh nëse nuk zgjidhni paketë.`
-                    : "Llogaria mund të fshihet në çdo moment."}
+                    ? `${tr("The account is deleted automatically in")} ${daysUntilDeletion} ${tr("days unless you choose a package.")}`
+                    : tr("The account can be deleted at any moment.")}
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -144,7 +148,7 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
                   onClick={() => window.location.href = "/complete-payment"}
                 >
                   <CreditCard className="h-3.5 w-3.5 mr-1" />
-                  Choose Plan
+                  {tr("Choose Plan")}
                 </Button>
                 <button
                   onClick={() => setBannerDismissed(true)}
