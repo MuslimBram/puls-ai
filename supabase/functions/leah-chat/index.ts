@@ -4,29 +4,37 @@ import { resolveLeahSession, rejectWorkspaceInjection } from "../_shared/leah-se
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { handleLeahMedia } from "../_shared/leah-media.ts";
 import { handleToolConfirmation, runConnectorChat, type ChatCandidate } from "../_shared/leah-chat-tools.ts";
-import { generateProvider, parseProviderId, ProviderKnownError, ProviderUnknownOutcomeError, type LeahProviderId } from "../_shared/leah-provider-client.ts";
+import { generateProvider, listProviderModels, parseProviderId, ProviderKnownError, ProviderUnknownOutcomeError, type LeahProviderId } from "../_shared/leah-provider-client.ts";
 
 // Pulse AI platform keys (Supabase secrets) and the default model for each.
 // A model can be overridden with LEAH_<PROVIDER>_DEFAULT_MODEL.
 const PLATFORM_PROVIDERS: Array<{ provider: LeahProviderId; env: string[]; model: string }> = [
   { provider: "anthropic", env: ["LEAH_ANTHROPIC_CODE_API_KEY", "ANTHROPIC_API_KEY"], model: "claude-sonnet-5-5" },
-  { provider: "deepseek", env: ["LEAH_DEEPSEEK_CODE_API_KEY", "DEEPSEEK_API_KEY"], model: "deepseek-chat" },
-  { provider: "gemini", env: ["LEAH_GEMINI_CODE_API_KEY", "GEMINI_API_KEY"], model: "gemini-2.5-flash" },
+  { provider: "deepseek", env: ["LEAH_DEEPSEEK_CODE_API_KEY", "DEEPSEEK_API_KEY"], model: "deepseek-flash" },
+  { provider: "gemini", env: ["LEAH_GEMINI_CODE_API_KEY", "GEMINI_API_KEY"], model: "gemini-flash-latest" },
   { provider: "openai", env: ["LEAH_OPENAI_CODE_API_KEY", "OPENAI_API_KEY", "OpenAI_API_keys"], model: "gpt-4o-mini" },
   { provider: "zai", env: ["LEAH_ZAI_CODE_API_KEY", "ZAI_API_KEY"], model: "glm-4.6" },
   { provider: "kimi", env: ["LEAH_KIMI_CODE_API_KEY", "KIMI_API_KEY"], model: "kimi-for-coding" },
+  { provider: "groq", env: ["LEAH_GROQ_CODE_API_KEY", "GROQ_API_KEY"], model: "openai/gpt-oss-120b" },
+  { provider: "cerebras", env: ["LEAH_CEREBRAS_CODE_API_KEY", "CEREBRAS_API_KEY"], model: "gpt-oss-120b" },
+  { provider: "openrouter", env: ["LEAH_OPENROUTER_CODE_API_KEY", "OPENROUTER_API_KEY"], model: "openrouter/auto" },
+  { provider: "mistral", env: ["LEAH_MISTRAL_CODE_API_KEY", "MISTRAL_API_KEY"], model: "mistral-small-latest" },
+  { provider: "xai", env: ["LEAH_XAI_CODE_API_KEY", "XAI_API_KEY"], model: "grok-3-mini" },
+  { provider: "fireworks", env: ["LEAH_FIREWORKS_CODE_API_KEY", "FIREWORKS_API_KEY"], model: "accounts/fireworks/models/gpt-oss-120b" },
 ];
 
+const PROVIDER_LABELS: Record<string, string> = { anthropic: "Anthropic Claude", deepseek: "DeepSeek", gemini: "Google Gemini", openai: "OpenAI", zai: "Z.ai GLM", kimi: "Kimi", groq: "Groq", cerebras: "Cerebras", openrouter: "OpenRouter", mistral: "Mistral", xai: "xAI Grok", fireworks: "Fireworks" };
+
+// One candidate per configured key, so a revoked key falls through to the next.
 function platformCandidates(requested: string) {
   return PLATFORM_PROVIDERS
     .filter((p) => !requested || p.provider === requested)
-    .map((p) => ({
+    .flatMap((p) => [...new Set(p.env.map((name) => Deno.env.get(name)?.trim() ?? "").filter(Boolean))].map((apiKey) => ({
       provider: p.provider,
       model: (Deno.env.get(`LEAH_${p.provider.toUpperCase()}_DEFAULT_MODEL`) ?? p.model).trim(),
-      apiKey: (p.env.map((name) => Deno.env.get(name)).find((v) => v && v.trim()) ?? "").trim(),
+      apiKey,
       source: "platform" as const,
-    }))
-    .filter((c) => c.apiKey);
+    })));
 }
 
 const admin = createAdminClient();
@@ -70,6 +78,30 @@ serve(async (req) => {
       const [status, result] = await handleLeahMedia(admin, session, body);
       return json(req, result, status);
     }
+    let managedAllowed = isPlatformAdmin;
+    if (!managedAllowed) {
+      const { data: ent } = await admin.from("leah_workspace_entitlements")
+        .select("ai_funding_mode").eq("workspace_id", session.workspaceId).maybeSingle();
+      managedAllowed = ent?.ai_funding_mode === "managed" || ent?.ai_funding_mode === "hybrid";
+    }
+    if (body.action === "models") {
+      // The Pulse AI platform models this workspace may use, for the model menu.
+      return json(req, {
+        platform: managedAllowed ? PLATFORM_PROVIDERS.flatMap((p) => platformCandidates(p.provider).slice(0, 1)).map((c) => ({ provider: c.provider, model: c.model, label: PROVIDER_LABELS[c.provider] ?? c.provider })) : [],
+      });
+    }
+    if (body.action === "models_probe" && isPlatformAdmin) {
+      // Platform admins only: which models each platform key can really use.
+      const out: Record<string, unknown> = {};
+      await Promise.all(PLATFORM_PROVIDERS.map(async (p) => {
+        const keys = [...new Set(p.env.map((name) => Deno.env.get(name)?.trim() ?? "").filter(Boolean))];
+        out[p.provider] = await Promise.all(keys.map(async (key, i) => {
+          try { const list = await listProviderModels(p.provider, key); return { key: p.env[i], models: list.models.slice(0, 60) }; }
+          catch (e) { return { key: i, error: String((e as Error).message).slice(0, 120) }; }
+        }));
+      }));
+      return json(req, out);
+    }
     // The user's answer to a paused connector action carries no new text.
     const confirmAction = body.confirm_action && typeof body.confirm_action === "object" ? body.confirm_action as Record<string, unknown> : null;
     const userText = confirmAction ? "" : requiredText(body.user, "user", 12000);
@@ -96,15 +128,7 @@ serve(async (req) => {
       if (secretError) throw secretError;
       if (typeof secret !== "string" || !secret) throw new Error("Secret unavailable");
       candidates.push({ provider: parseProviderId(binding.provider), model: binding.model, apiKey: secret, source: "byok" });
-    } else if (requestedProvider && validBindings.length > 0) {
-      return json(req, { error: "The requested LEAH provider is not active and validated for this workspace" }, 409);
     } else {
-      let managedAllowed = isPlatformAdmin;
-      if (!managedAllowed) {
-        const { data: ent } = await admin.from("leah_workspace_entitlements")
-          .select("ai_funding_mode").eq("workspace_id", session.workspaceId).maybeSingle();
-        managedAllowed = ent?.ai_funding_mode === "managed" || ent?.ai_funding_mode === "hybrid";
-      }
       if (managedAllowed) candidates.push(...platformCandidates(requestedProvider));
       if (candidates.length === 0) {
         return json(req, {
@@ -151,7 +175,7 @@ serve(async (req) => {
           if (secretError || typeof secret !== "string" || !secret) return null;
           return { provider: parseProviderId(b.provider), model, apiKey: secret, source: "byok" };
         }
-        const p = candidates.find((c) => c.source === "platform" && c.provider === provider) ?? platformCandidates(provider).find(() => isPlatformAdmin);
+        const p = managedAllowed ? platformCandidates(provider)[0] : undefined;
         return p ? { ...p, model } : null;
       };
       const [status, reply] = await handleToolConfirmation(admin, session, { confirm: confirmAction, baseSystem: system, resolveCandidate });
