@@ -305,7 +305,7 @@ const App = () => (
                 <Route path="/partner" element={<ProtectedPage><PartnerDashboard /></ProtectedPage>} />
                 <Route path="/session-security" element={<ProtectedPage><SessionSecurity /></ProtectedPage>} />
                 <Route path="/leah" element={<ProtectedPage><LeahChatRuntime /></ProtectedPage>} />
-                <Route path="/leah/providers" element={<AdminPage><LeahProviderSettings /></AdminPage>} />
+                <Route path="/leah/providers" element={<ProtectedPage><LeahProviderSettings /></ProtectedPage>} />
                 <Route path="/leah/plugins" element={<AdminPage><LeahPlugins /></AdminPage>} />
                 {/* Rikthyer: këto rrugë u hoqën gabimisht më 2026-09-05 (commit 9cea05b5) – faqet dhe menuja ekzistonin */}
                 <Route path="/competitor-intelligence" element={<PermissionPage permission="canViewAnalytics"><CompetitorIntelligence /></PermissionPage>} />
