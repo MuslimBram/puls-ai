@@ -557,6 +557,7 @@ export default {
   // Shenja
   badge: {
     comingSoon: "Së shpejti",
+    free: "Falas",
     beta: "Beta",
     new: "E re",
   },

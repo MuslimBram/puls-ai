@@ -163,11 +163,23 @@ const CompletePayment = () => {
   // ── CURRENCY-SAFE PRICE RESOLUTION ─────────────────────────────────────
   // paymentBasePrice is the configured price for the selected payment currency.
   // null = not yet configured → checkout is BLOCKED with an informative message.
-  const paymentBasePrice: number | null = isTrial ? 0 : getPlanPaymentPrice(currentTier, paymentCurrency);
+  // Lekët janë monedha e katalogut. Kur pagesa në Lekë nuk mund të kryhet
+  // (PayPal/kartë nuk i pranojnë, ose s'ka çmim në Lekë), Lekët mbeten vetëm
+  // vlerë referimi dhe pagesa kryhet në monedhën e parë të lejuar (EUR, pastaj USD).
+  const allNotPayable = paymentCurrency === "ALL" && (
+    selectedPaymentMethod === "paypal" || selectedPaymentMethod === "stripe" ||
+    getPlanPaymentPrice(currentTier, "ALL") === null
+  );
+  const chargeCurrency: SupportedCurrency = allNotPayable
+    ? ((["EUR", "USD"] as SupportedCurrency[]).find((c) => getPlanPaymentPrice(currentTier, c) !== null) ?? "ALL")
+    : paymentCurrency;
+  const allIsReferenceOnly = paymentCurrency === "ALL" && chargeCurrency !== "ALL";
+
+  const paymentBasePrice: number | null = isTrial ? 0 : getPlanPaymentPrice(currentTier, chargeCurrency);
   const priceConfigured = isTrial || paymentBasePrice !== null;
 
-  // PayPal CANNOT use ALL currency (not a supported PayPal currency).
-  const paypalBlockedForALL = selectedPaymentMethod === "paypal" && paymentCurrency === "ALL";
+  // PayPal CANNOT use ALL currency; blocked only if no EUR/USD price exists to settle in.
+  const paypalBlockedForALL = selectedPaymentMethod === "paypal" && chargeCurrency === "ALL";
   // ALL display price (for plan picker / duration selector labels — always in ALL)
   const discountedPrice = isTrial ? 0 : getDiscountedPrice(basePrice, currentDuration?.discountPercent ?? 0);
   // Payment price in selected currency (null if not configured)
@@ -214,20 +226,20 @@ const CompletePayment = () => {
     try {
       if (method === "paypal") {
         // SAFETY GUARDS
-        if (paymentCurrency === "ALL") {
+        if (chargeCurrency === "ALL") {
           toast.error("PayPal does not support ALL currency. Switch to EUR to use PayPal.");
           setLoading(false);
           return;
         }
         if (totalPrice === null) {
-          toast.error(`Price not configured for ${paymentCurrency}. Please contact support.`);
+          toast.error(`Price not configured for ${chargeCurrency}. Please contact support.`);
           setLoading(false);
           return;
         }
         const { data, error } = await supabase.functions.invoke("create-paypal-order", {
           body: {
             amount: totalPrice,
-            currency: paymentCurrency,  // EUR or USD only — ALL blocked above
+            currency: chargeCurrency,  // EUR or USD only — ALL blocked above
             paymentType: "one_time",
             planKey: selectedPlan,
             description: `${currentTier?.name} plan - ${currentDuration?.label}`,
@@ -446,23 +458,28 @@ const CompletePayment = () => {
                 </span>
               </div>
             </div>
-            {paymentCurrency !== "ALL" && !isTrial && (
+            {chargeCurrency !== "ALL" && !isTrial && (
               <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">Price ({paymentCurrency}):</span>
+                <span className="text-sm text-muted-foreground">Price ({chargeCurrency}):</span>
                 <span className="font-semibold text-foreground">
                   {discountedPaymentPrice !== null
-                    ? <>{formatCurrency(discountedPaymentPrice, paymentCurrency)}<span className="text-xs font-normal">/mo</span></>
+                    ? <>{formatCurrency(discountedPaymentPrice, chargeCurrency)}<span className="text-xs font-normal">/mo</span></>
                     : <span className="text-amber-600 text-sm">Not configured</span>
                   }
                 </span>
               </div>
             )}
+            {allIsReferenceOnly && !isTrial && (
+              <p className="text-xs text-muted-foreground">
+                The ALL price is for reference only. This payment method cannot settle in ALL, so you pay in {chargeCurrency}.
+              </p>
+            )}
             {!isTrial && (currentDuration?.months ?? 0) > 1 && (
               <div className="flex items-center justify-between border-t border-border pt-2 mt-2">
-                <span className="text-sm text-muted-foreground">Total ({paymentCurrency}):</span>
+                <span className="text-sm text-muted-foreground">Total ({chargeCurrency}):</span>
                 <span className="font-bold text-foreground">
                   {totalPrice !== null
-                    ? <>{formatCurrency(totalPrice, paymentCurrency)}<span className="text-xs font-normal text-muted-foreground"> for {currentDuration?.months} months</span></>
+                    ? <>{formatCurrency(totalPrice, chargeCurrency)}<span className="text-xs font-normal text-muted-foreground"> for {currentDuration?.months} months</span></>
                     : <span className="text-amber-600">Price not configured</span>
                   }
                 </span>
@@ -506,10 +523,10 @@ const CompletePayment = () => {
               <AlertCircle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <div>
                 <p className="font-medium text-sm text-amber-700 dark:text-amber-300">
-                  Price not configured for {paymentCurrency}
+                  Price not configured for {chargeCurrency}
                 </p>
                 <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
-                  Payment in {paymentCurrency} is not yet available for this plan.
+                  Payment in {chargeCurrency} is not yet available for this plan.
                   Switch currency to ALL or EUR, or contact support.
                 </p>
               </div>
@@ -550,7 +567,7 @@ const CompletePayment = () => {
                 <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 p-4">
                   <AlertCircle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <p className="text-sm text-amber-700 dark:text-amber-300">
-                    A price is not configured for {paymentCurrency}; manual payment cannot be started yet.
+                    A price is not configured for {chargeCurrency}; manual payment cannot be started yet.
                   </p>
                 </div>
               ) : (
@@ -558,7 +575,7 @@ const CompletePayment = () => {
                   planKey={selectedPlan}
                   planName={currentTier?.name ?? selectedPlan}
                   packageType={currentDuration?.key ?? "monthly"}
-                  chargedCurrency={paymentCurrency}
+                  chargedCurrency={chargeCurrency}
                   chargedAmount={totalPrice}
                 />
               )}

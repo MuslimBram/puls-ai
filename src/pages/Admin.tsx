@@ -15,6 +15,8 @@ import { useAdminPartners } from "@/hooks/useAdminPartners";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { AdminLeadsGrouped } from "@/components/admin/AdminLeadsGrouped";
+import { AdminOwnerPackages } from "@/components/admin/AdminOwnerPackages";
+import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { Users, Building2, Target, Radio, DollarSign, Save, Activity, Rocket, Shield, Briefcase, Wallet, AlertTriangle, Server, ListChecks, Skull, ScanSearch, FileText, Handshake, CheckCircle, XCircle, Ban, RotateCcw, ShieldPlus, Globe, Plug } from "lucide-react";
 import { format } from "date-fns";
 import { AdminSystemHealth } from "@/components/AdminSystemHealth";
@@ -38,10 +40,11 @@ import { AdminPaymentHealthPanel } from "@/components/AdminPaymentHealthPanel";
 const Admin = () => {
   const { isAdmin, isLoading: roleLoading } = useIsAdmin();
   const { profiles, businesses, leads, channels, subscriptions, auditLogs, isLoading } = useAdminData();
-  const { suspendUser, resetUsage, updatePlan } = useAdminActions();
+  const { suspendUser, resetUsage } = useAdminActions();
   const { partners, approvePartner, rejectPartner } = useAdminPartners();
   const { user: currentUser } = useAuth();
   const currentUserId = currentUser?.id;
+  const { isSuperAdmin } = useRolePermissions();
 
   if (roleLoading) {
     return (
@@ -380,59 +383,12 @@ const Admin = () => {
           </TabsContent>
 
           <TabsContent value="subscriptions">
-            <Card>
-              <CardContent className="pt-4">
-                {subscriptions.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">No subscriptions</p>
-                ) : (
-                  <div className="space-y-2">
-                    {subscriptions.map((s) => (
-                      <div key={s.id} className="flex items-center justify-between rounded-lg border border-border p-3">
-                        <div>
-                          <span className="text-xs text-muted-foreground block">{s.user_id}</span>
-                          <div className="flex items-center gap-2 mt-1">
-                            <Badge>{s.plan}</Badge>
-                            <Badge variant="outline">{s.subscription_status}</Badge>
-                            <span className="text-xs text-muted-foreground">
-                              {s.leads_used}/{s.leads_limit} leads · {s.ai_replies_today} AI today
-                            </span>
-                          </div>
-                          {s.trial_end && (
-                            <span className="text-xs text-muted-foreground">Trial ends: {format(new Date(s.trial_end), "MMM d")}</span>
-                          )}
-                          {s.grace_period_end && (
-                            <span className="text-xs text-destructive ml-2">Grace: {format(new Date(s.grace_period_end), "MMM d")}</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Select
-                            value={s.plan}
-                            onValueChange={(plan) => updatePlan.mutate({ userId: s.user_id, plan })}
-                          >
-                            <SelectTrigger className="w-32 h-8 text-xs">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="standard">Standard</SelectItem>
-                              <SelectItem value="professional">Professional</SelectItem>
-                              <SelectItem value="advanced">Advanced</SelectItem>
-                              <SelectItem value="enterprise">Enterprise</SelectItem>
-                            </SelectContent>
-                          </Select>
-                          <Button aria-label="Reset"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => resetUsage.mutate(s.user_id)}
-                          >
-                            <RotateCcw className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+            <AdminOwnerPackages
+              subscriptions={subscriptions as any}
+              profiles={profiles as any}
+              isOwner={isSuperAdmin}
+              onResetUsage={(userId) => resetUsage.mutate(userId)}
+            />
           </TabsContent>
 
           <TabsContent value="enterprise">
