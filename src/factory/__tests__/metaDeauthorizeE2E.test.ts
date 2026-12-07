@@ -13,10 +13,24 @@ describe("Meta deauthorize E2E contract", () => {
   });
 
   it("keeps Pages from several Facebook accounts side by side, labelled by account", () => {
-    expect(callback).toContain('.eq(`settings->>${input.matchKey}`, matchValue)');
-    expect(callback).toContain('.eq("business_id", input.businessId)');
-    expect(callback).toContain("facebook_user_name: page.facebook_user_name ?? null");
-    expect(callback).toContain('matchKey: "page_id"');
+    const shared = read("supabase/functions/_shared/social-channel.ts");
+    expect(shared).toContain('.eq(`settings->>${input.matchKey}`, matchValue)');
+    expect(shared).toContain('.eq("business_id", input.businessId)');
+    expect(shared).toContain("facebook_user_name: page.facebook_user_name ?? null");
+    expect(shared).toContain('matchKey: "page_id"');
+  });
+
+  it("lets only the Owners load every Page and give each business its own", () => {
+    const pool = read("supabase/functions/_shared/meta-page-pool.ts");
+    const migration = read("supabase/migrations/20261207230000_meta_page_pool.sql");
+    expect(callback).toContain('_role: "super_admin"');
+    expect(callback).toContain("poolPages(sb, user.id, prepared)");
+    expect(pool).toContain('_role: "super_admin"');
+    expect(pool).toContain("if (!isOwner) return reply(");
+    expect(callback).toContain("handlePagePool(sb, user, action, body)");
+    expect(pool).not.toContain("token_encrypted,workspace_id");
+    expect(migration).toContain("enable row level security");
+    expect(migration).toContain("revoke all on public.meta_page_pool from anon, authenticated");
   });
 
   it("accepts only HMAC-SHA256 signed requests verified with the Meta app secret", () => {
