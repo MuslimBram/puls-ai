@@ -16,8 +16,17 @@ interface ChatMessage {
   content: string;
 }
 
+// LEAH has its own authenticated runtime chat. Do not render the generic
+// public AI Help widget on /leah or the two chats visually overlap.
+// The check lives in this wrapper so the inner component never returns
+// before its hooks (that broke /leah on in-app navigation: React #300/#310).
 export const FloatingAIBot = () => {
   const location = useLocation();
+  if (location.pathname === "/leah") return null;
+  return <FloatingAIBotPanel />;
+};
+
+const FloatingAIBotPanel = () => {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -39,10 +48,6 @@ export const FloatingAIBot = () => {
   const { t } = useTranslation();
   const { localizedPath } = usePublicLocale();
   const isPublicVisitor = !user?.id;
-
-  // LEAH has its own authenticated runtime chat. Do not render the generic
-  // public AI Help widget on /leah or the two chats visually overlap.
-  if (location.pathname === "/leah") return null;
 
   if (!leadRequestIdRef.current) {
     leadRequestIdRef.current =

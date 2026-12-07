@@ -91,11 +91,12 @@ const BusinessProfile = () => {
   const { data: socialChannelCount = 0 } = useQuery({
     queryKey: ["social-channel-count", currentWorkspace?.id],
     queryFn: async () => {
-      const { count, error } = await (supabase
-        .from("channel_registry") as any)
-        .select("*", { count: "exact", head: true })
+      // channel_registry is the global catalogue (no workspace_id); connected channels live in `channels`.
+      const { count, error } = await supabase
+        .from("channels")
+        .select("id", { count: "exact", head: true })
         .eq("workspace_id", currentWorkspace!.id)
-        .eq("is_active", true);
+        .eq("connection_status", "connected");
       if (error) return 0;
       return count ?? 0;
     },
