@@ -1,4 +1,4 @@
-export type LeahProviderId = "openai" | "anthropic" | "gemini" | "deepseek" | "kimi" | "zai";
+export type LeahProviderId = "openai" | "anthropic" | "gemini" | "deepseek" | "kimi" | "zai" | "groq" | "cerebras" | "openrouter" | "mistral" | "xai" | "fireworks";
 export type ProviderUsage = { inputTokens: number | null; outputTokens: number | null; totalTokens: number | null; usageSource: "provider" | "unavailable" };
 export type ProviderResult = { provider: LeahProviderId; model: string; text: string; providerRequestId: string | null; finishReason: string | null; usage: ProviderUsage; valid: boolean };
 
@@ -12,6 +12,12 @@ const PROVIDERS: Record<LeahProviderId,{protocol:"openai"|"anthropic"|"gemini";b
   kimi: { protocol:"openai", baseUrl:"https://api.kimi.com/coding/v1", staticModels:["k3","k3-256k","kimi-for-coding","kimi-for-coding-highspeed"] },
   // Z.AI documents model IDs in the Chat Completion API; account availability is
   // still verified by a real Test Connection before validation_status becomes valid.
+  groq: { protocol:"openai", baseUrl:"https://api.groq.com/openai/v1" },
+  cerebras: { protocol:"openai", baseUrl:"https://api.cerebras.ai/v1" },
+  openrouter: { protocol:"openai", baseUrl:"https://openrouter.ai/api/v1" },
+  mistral: { protocol:"openai", baseUrl:"https://api.mistral.ai/v1" },
+  xai: { protocol:"openai", baseUrl:"https://api.x.ai/v1" },
+  fireworks: { protocol:"openai", baseUrl:"https://api.fireworks.ai/inference/v1" },
   zai: { protocol:"openai", baseUrl:"https://api.z.ai/api/paas/v4", staticModels:["glm-5.1","glm-5-turbo","glm-5","glm-4.7","glm-4.7-flash","glm-4.7-flashx","glm-4.6","glm-4.5","glm-4.5-air","glm-4.5-flash"] },
 };
 

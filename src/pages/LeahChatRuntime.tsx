@@ -1,5 +1,5 @@
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
-import { AudioLines, BookOpen, Bold, Bot, ChevronDown, Download, FileUp, Image as ImageIcon, ImagePlus, Link2, LibraryBig, Loader2, Lock, MessageSquare, PenLine, Plus, Search, Send, Smile, Sparkles, Strikethrough, Underline, Video } from "lucide-react";
+import { AudioLines, BookOpen, Bold, Bot, Check, ChevronDown, Download, FileUp, Image as ImageIcon, ImagePlus, Link2, LibraryBig, Loader2, Lock, MessageSquare, PenLine, Plug, Plus, Search, ShieldAlert, Send, Smile, Sparkles, Strikethrough, Underline, Video, X } from "lucide-react";
 import { useTr } from "@/lib/uiSq";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -15,7 +15,10 @@ import { toast } from "@/components/ui/sonner";
 
 type MediaKind = "image" | "video" | "voice";
 type MediaJob = { id: string; kind: MediaKind; status: string; output_path: string | null; error: string | null; prompt?: string; created_at?: string };
-type Message = { role: "user" | "assistant"; content: string; media?: MediaJob; at?: string };
+type ToolCallSummary = { connector: string; tool: string; access: "read" | "write"; status: string };
+type Message = { role: "user" | "assistant"; content: string; media?: MediaJob; at?: string; tools?: ToolCallSummary[] };
+type PendingAction = { id: string; connector_name: string; tool_name: string; tool_title: string | null; description: string; arguments: Record<string, unknown>; expires_at: string };
+type ChatReply = { text?: string; error?: string; thread_id?: string; pending_action?: PendingAction; tool_calls?: ToolCallSummary[]; connector_errors?: Array<{ connector: string; code: string }> };
 type Mode = "text" | MediaKind;
 
 function MediaResult({ job }: { job: MediaJob }) {
@@ -40,6 +43,7 @@ function MediaResult({ job }: { job: MediaJob }) {
   </div>;
 }
 type LeahProvider = { provider: string; model: string | null; validation_status: string };
+type PlatformModel = { provider: string; model: string; label: string };
 type LeahAttachment = { name: string; path: string; size: number };
 type Session = { session_token?: string; role?: string; error?: string; providers?: LeahProvider[] };
 async function functionError(error: unknown, fallback: string) {
@@ -60,12 +64,14 @@ export default function LeahChatRuntime() {
   const [role, setRole] = useState<string | null>(null);
   const [providers, setProviders] = useState<LeahProvider[]>([]);
   const [selectedProvider, setSelectedProvider] = useState("auto");
+  const [platformModels, setPlatformModels] = useState<PlatformModel[]>([]);
   const [attachments, setAttachments] = useState<LeahAttachment[]>([]);
   const [threads, setThreads] = useState<LeahThread[]>([]);
   const [threadId, setThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState<PendingAction | null>(null);
   const [initializing, setInitializing] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
@@ -88,10 +94,10 @@ export default function LeahChatRuntime() {
   const loadThreads = useCallback(async (workspaceId: string) => {
     const { data } = await (supabase as any)
       .from("leah_work_threads")
-      .select("id, title, updated_at")
+      .select("id, title, updated_at, pinned_at, archived_at")
       .eq("workspace_id", workspaceId)
       .order("updated_at", { ascending: false })
-      .limit(50);
+      .limit(200);
     setThreads((data ?? []) as LeahThread[]);
   }, []);
 
@@ -119,11 +125,12 @@ export default function LeahChatRuntime() {
     // Stable sort keeps each question before its answer.
     setMessages([...textMessages, ...mediaMessages].sort((a, b) => (a.at ?? "").localeCompare(b.at ?? "")));
     setThreadId(id);
+    setPending(null);
     setError(null);
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
-  const newThread = () => { setThreadId(null); setMessages([]); setAttachments([]); textareaRef.current?.focus(); };
+  const newThread = () => { setThreadId(null); setPending(null); setMessages([]); setAttachments([]); textareaRef.current?.focus(); };
 
   const renameThread = async (id: string, title: string) => {
     const { error: renameError } = await (supabase as any).from("leah_work_threads").update({ title }).eq("id", id);
@@ -136,6 +143,49 @@ export default function LeahChatRuntime() {
     if (deleteError) return void toast.error(deleteError.message);
     setThreads((current) => current.filter((t) => t.id !== id));
     if (threadId === id) newThread();
+  };
+
+  const patchThread = async (id: string, patch: Partial<LeahThread>) => {
+    const { error: updateError } = await (supabase as any).from("leah_work_threads").update(patch).eq("id", id);
+    if (updateError) return void toast.error(updateError.message);
+    setThreads((current) => current.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+  };
+  const pinThread = (id: string, pinned: boolean) => patchThread(id, { pinned_at: pinned ? new Date().toISOString() : null });
+  const archiveThread = async (id: string, archived: boolean) => {
+    await patchThread(id, { archived_at: archived ? new Date().toISOString() : null });
+    if (archived && threadId === id) newThread();
+  };
+  // Workspace members with access can open the link; it never makes the conversation public.
+  const shareThread = async (id: string) => {
+    const url = `${window.location.origin}/leah?thread=${id}`;
+    try { await navigator.clipboard.writeText(url); toast.success(tr("Link copied. Only members of this business can open it.")); }
+    catch { window.prompt(tr("Copy this link"), url); }
+  };
+  const downloadThread = async (id: string) => {
+    const thread = threads.find((t) => t.id === id);
+    const [{ data: rows }, { data: jobs }] = await Promise.all([
+      (supabase as any).from("leah_work_history").select("user_message, assistant_message, created_at").eq("thread_id", id).order("created_at"),
+      (supabase as any).from("leah_media_jobs").select("kind, prompt, status, output_path, created_at").eq("thread_id", id).order("created_at"),
+    ]);
+    const parts = [
+      ...((rows ?? []) as { user_message: string; assistant_message: string; created_at: string }[]).map((r) => ({ at: r.created_at, text: `**${tr("You")}:** ${r.user_message}
+
+**LEAH:** ${r.assistant_message}` })),
+      ...((jobs ?? []) as { kind: string; prompt: string; status: string; output_path: string | null; created_at: string }[]).map((j) => ({ at: j.created_at, text: `**${tr("You")} (${j.kind}):** ${j.prompt}
+
+**LEAH:** ${j.status === "succeeded" ? j.output_path : j.status}` })),
+    ].sort((a, b) => a.at.localeCompare(b.at));
+    const body = `# ${thread?.title ?? "LEAH"}
+
+` + parts.map((p) => `_${new Date(p.at).toLocaleString()}_
+
+${p.text}`).join("\n\n---\n\n");
+    const blob = new Blob([body], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(thread?.title ?? "leah").replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 60)}.md`;
+    a.click();
+    URL.revokeObjectURL(a.href);
   };
 
   const initialize = useCallback(async () => {
@@ -158,7 +208,13 @@ export default function LeahChatRuntime() {
       if (!data?.session_token) throw new Error(data?.error || "Could not open LEAH");
       setSession(data.session_token);
       setRole(data.role ?? null);
+      // Clear the "no business yet" notice shown while businesses were still loading.
+      setError(null);
       setProviders(data.providers ?? []);
+      const { data: models } = await supabase.functions.invoke<{ platform?: PlatformModel[] }>("leah-chat", {
+        body: { action: "models" }, headers: { "X-Leah-Session": data.session_token },
+      });
+      setPlatformModels(models?.platform ?? []);
       await loadThreads(workspace.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open LEAH");
@@ -168,6 +224,14 @@ export default function LeahChatRuntime() {
   }, [authLoading, user, workspace?.id, workspaceLoading, workspaces.length, loadThreads]);
 
   useEffect(() => { void initialize(); }, [initialize]);
+  const sharedThread = searchParams.get("thread");
+  useEffect(() => {
+    if (!sharedThread || !session || !/^[0-9a-f-]{36}$/i.test(sharedThread)) return;
+    void openThread(sharedThread);
+    searchParams.delete("thread");
+    setSearchParams(searchParams, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedThread, session]);
 
   const isAdmin = role === "admin" || role === "owner" || role === "super_admin";
 
@@ -223,7 +287,7 @@ export default function LeahChatRuntime() {
   const send = async (event: FormEvent | KeyboardEvent) => {
     event.preventDefault();
     const text = input.trim();
-    if (!text || loading || !session || !isAdmin) return;
+    if (!text || loading || !session || !isAdmin || pending) return;
     const next = [...messages, { role: "user" as const, content: text }];
     setMessages(next);
     setInput("");
@@ -248,7 +312,7 @@ export default function LeahChatRuntime() {
       return;
     }
     try {
-      const { data, error: invokeError } = await supabase.functions.invoke<{ text?: string; error?: string; thread_id?: string }>("leah-chat", {
+      const { data, error: invokeError } = await supabase.functions.invoke<ChatReply>("leah-chat", {
         body: {
           user: text,
           conversation: next.filter((m) => !m.media && m.content).map(({ role, content }) => ({ role, content })),
@@ -259,11 +323,45 @@ export default function LeahChatRuntime() {
         headers: { "X-Leah-Session": session },
       });
       if (invokeError) throw new Error(await functionError(invokeError, "LEAH generation failed"));
-      if (!data?.text) throw new Error(data?.error || "LEAH returned no result");
-      setMessages((current) => [...current, { role: "assistant", content: data.text as string }]);
-      if (data.thread_id) setThreadId(data.thread_id);
+      await applyReply(data);
       setAttachments([]);
-      if (workspace?.id) await loadThreads(workspace.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "LEAH generation failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // A reply is either LEAH's answer or a request to confirm an action that may
+  // change or delete data in a connected plugin.
+  const applyReply = async (data: ChatReply | null) => {
+    if (data?.connector_errors?.length) {
+      toast.warning(`Disa shtesa nuk u lidhën: ${data.connector_errors.map((e) => `${e.connector} (${e.code})`).join(", ")}`);
+    }
+    if (data?.thread_id) setThreadId(data.thread_id);
+    if (data?.pending_action) {
+      if (data.text?.trim()) setMessages((current) => [...current, { role: "assistant", content: data.text as string, tools: data.tool_calls }]);
+      setPending(data.pending_action);
+      return;
+    }
+    if (!data?.text) throw new Error(data?.error || "LEAH returned no result");
+    setMessages((current) => [...current, { role: "assistant", content: data.text as string, tools: data.tool_calls }]);
+    if (workspace?.id) await loadThreads(workspace.id);
+  };
+
+  const decide = async (decision: "approve" | "reject") => {
+    if (!pending || !session || loading) return;
+    const action = pending;
+    setPending(null);
+    setLoading(true);
+    setError(null);
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke<ChatReply>("leah-chat", {
+        body: { confirm_action: { id: action.id, decision } },
+        headers: { "X-Leah-Session": session },
+      });
+      if (invokeError) throw new Error(await functionError(invokeError, "LEAH generation failed"));
+      await applyReply(data);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "LEAH generation failed");
     } finally {
@@ -313,7 +411,7 @@ export default function LeahChatRuntime() {
         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Sparkles className="h-6 w-6 text-primary" />LEAH</h1>
         <p className="mt-1 text-sm text-muted-foreground">LEAH orkestrohet nga AI kryesor i Pulse AI për lidhje, skedarë dhe gjenerim të kontrolluar.</p>
       </div>
-      {isAdmin && <LeahThreadList threads={threads} activeId={threadId} onOpen={(id) => void openThread(id)} onNew={newThread} onRename={renameThread} onDelete={deleteThread} />}
+      {isAdmin && <LeahThreadList threads={threads} activeId={threadId} onOpen={(id) => void openThread(id)} onNew={newThread} onRename={renameThread} onDelete={deleteThread} onPin={pinThread} onArchive={archiveThread} onShare={shareThread} onDownload={downloadThread} />}
       {error && <Alert variant="destructive"><AlertTitle>LEAH</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {!initializing && user && !workspace?.id && <Card>
         <CardHeader><CardTitle>Zgjidh biznesin</CardTitle></CardHeader>
@@ -325,19 +423,32 @@ export default function LeahChatRuntime() {
         </CardContent>
       </Card>}
       {!initializing && !isAdmin && <Card><CardHeader><CardTitle className="flex items-center gap-2"><Lock className="h-5 w-5" />LEAH është e mbyllur</CardTitle></CardHeader><CardContent className="text-sm text-muted-foreground">Për përdoruesit normalë LEAH do të hapet vetëm me plan aktiv me pagesë. Rregullat dhe çmimi do të vendosen më vonë. Adminët dhe Owner-i kanë akses pa pagesë.</CardContent></Card>}
-      {isAdmin && <Card className="flex min-h-[60vh] flex-col"><CardHeader className="border-b"><CardTitle className="flex items-center gap-2"><Bot className="h-5 w-5" />LEAH Chat</CardTitle><p className="text-xs text-muted-foreground">Ti shkruan kërkesën. Orchestrator-i i Pulse AI zgjedh provider-in dhe modelin në prapaskenë.</p></CardHeader><CardContent className="flex flex-1 flex-col gap-4 p-4"><div className="flex-1 space-y-4 overflow-y-auto rounded-lg border bg-muted/20 p-4">{messages.length === 0 && <div className="flex h-full min-h-40 items-center justify-center text-center text-sm text-muted-foreground">Shkruaj çfarë dëshiron të gjenerojë LEAH.</div>}{messages.map((message, index) => <div key={`${message.role}-${index}`} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm ${message.role === "user" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>{message.media ? <MediaResult job={message.media} /> : message.content}</div></div>)}{loading && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />LEAH po gjeneron…</div>}</div><form onSubmit={send} className="rounded-xl border bg-card p-2 shadow-sm">
+      {isAdmin && <Card className="flex min-h-[60vh] flex-col"><CardHeader className="border-b"><CardTitle className="flex items-center gap-2"><Bot className="h-5 w-5" />LEAH Chat</CardTitle><p className="text-xs text-muted-foreground">Ti shkruan kërkesën. Orchestrator-i i Pulse AI zgjedh provider-in dhe modelin në prapaskenë.</p></CardHeader><CardContent className="flex flex-1 flex-col gap-4 p-4"><div className="flex-1 space-y-4 overflow-y-auto rounded-lg border bg-muted/20 p-4">{messages.length === 0 && <div className="flex h-full min-h-40 items-center justify-center text-center text-sm text-muted-foreground">Shkruaj çfarë dëshiron të gjenerojë LEAH.</div>}{messages.map((message, index) => <div key={`${message.role}-${index}`} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm ${message.role === "user" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>{message.media ? <MediaResult job={message.media} /> : message.content}{message.tools && message.tools.length > 0 && <div className="mt-2 border-t pt-2 text-[11px] text-muted-foreground">{message.tools.map((t, i) => <div key={i} className="flex items-center gap-1"><Plug className="h-3 w-3" />{t.connector} · {t.tool} · {t.status === "succeeded" ? "u krye" : t.status === "rejected" ? "u refuzua" : "dështoi"}</div>)}</div>}</div></div>)}{pending && <div className="rounded-xl border border-amber-600/50 bg-amber-500/10 p-4 text-sm">
+                <p className="flex items-center gap-2 font-medium"><ShieldAlert className="h-4 w-4 text-amber-500" />LEAH kërkon leje për një veprim</p>
+                <p className="mt-1 text-xs text-muted-foreground">Ky veprim mund të ndryshojë ose fshijë të dhëna te shtesa „{pending.connector_name}”. Nuk kryhet pa miratimin tënd.</p>
+                <p className="mt-2 text-xs"><span className="font-medium">Veprimi:</span> {pending.tool_title || pending.tool_name}</p>
+                {pending.description && <p className="mt-1 text-xs text-muted-foreground">{pending.description}</p>}
+                <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-2 text-[11px]">{JSON.stringify(pending.arguments, null, 2).slice(0, 4000)}</pre>
+                <div className="mt-3 flex gap-2">
+                  <Button size="sm" onClick={() => void decide("approve")} disabled={loading}><Check className="mr-1 h-4 w-4" />Miratoje</Button>
+                  <Button size="sm" variant="outline" onClick={() => void decide("reject")} disabled={loading}><X className="mr-1 h-4 w-4" />Refuzoje</Button>
+                </div>
+              </div>}{loading && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />LEAH po gjeneron…</div>}</div><form onSubmit={send} className="rounded-xl border bg-card p-2 shadow-sm">
               <div className="relative flex items-center gap-2 border-b px-1 pb-2">
                 <button type="button" onClick={() => { setModelMenuOpen((open) => !open); setToolMenuOpen(false); setEmojiMenuOpen(false); }} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-muted" aria-expanded={modelMenuOpen}>
                   <Sparkles className="h-4 w-4 shrink-0 text-primary" />
-                  <span className="truncate"><span className="block font-medium">{selectedProvider === "auto" ? "Auto" : (providers.find((provider) => provider.provider === selectedProvider)?.model || selectedProvider)}</span><span className="block text-[10px] text-muted-foreground">{selectedProvider === "auto" ? "Recommended · Pulse AI chooses" : "Validated workspace model"}</span></span>
+                  <span className="truncate"><span className="block font-medium">{selectedProvider === "auto" ? "Auto" : (providers.find((provider) => provider.provider === selectedProvider)?.model || platformModels.find((m) => m.provider === selectedProvider)?.label || selectedProvider)}</span><span className="block text-[10px] text-muted-foreground">{selectedProvider === "auto" ? "Recommended · Pulse AI chooses" : providers.some((p) => p.provider === selectedProvider) ? tr("Your workspace key") : tr("Pulse AI platform")}</span></span>
                   <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${modelMenuOpen ? "rotate-180" : ""}`} />
                 </button>
                 {modelMenuOpen && <div className="absolute bottom-full left-0 z-30 mb-2 w-80 overflow-hidden rounded-xl border bg-card shadow-2xl">
                   <div className="border-b px-3 py-3 text-sm font-semibold">Select Model</div>
-                  <div className="max-h-72 overflow-y-auto p-1">
+                  <div className="max-h-[60vh] overflow-y-auto p-1">
                     <button type="button" onClick={() => { setSelectedProvider("auto"); setModelMenuOpen(false); }} className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted ${selectedProvider === "auto" ? "bg-primary/10" : ""}`}><Sparkles className="mt-0.5 h-4 w-4 text-primary" /><span><span className="flex items-center gap-2 text-sm font-medium">Auto <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary">Recommended</span></span><span className="block text-xs text-muted-foreground">Always selects the best validated model</span></span></button>
-                    {providers.map((provider) => <button key={provider.provider} type="button" onClick={() => { setSelectedProvider(provider.provider); setModelMenuOpen(false); }} className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted ${selectedProvider === provider.provider ? "bg-primary/10" : ""}`}><Sparkles className="mt-0.5 h-4 w-4 text-orange-400" /><span><span className="block text-sm font-medium">{provider.model || provider.provider}</span><span className="block text-xs text-muted-foreground">{provider.provider} · active and validated</span></span></button>)}
-                    {providers.length === 0 && <Link to="/leah/providers" onClick={() => setModelMenuOpen(false)} className="block rounded-lg px-3 py-3 text-sm text-primary hover:bg-muted">Configure a validated provider first</Link>}
+                    {providers.map((provider) => <button key={provider.provider} type="button" onClick={() => { setSelectedProvider(provider.provider); setModelMenuOpen(false); }} className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted ${selectedProvider === provider.provider ? "bg-primary/10" : ""}`}><Sparkles className="mt-0.5 h-4 w-4 text-orange-400" /><span><span className="block text-sm font-medium">{provider.model || provider.provider}</span><span className="block text-xs text-muted-foreground">{provider.provider} · {tr("your workspace key")}</span></span></button>)}
+                    {platformModels.filter((m) => !providers.some((p) => p.provider === m.provider)).length > 0 && <div className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{tr("Pulse AI platform")}</div>}
+                    {platformModels.filter((m) => !providers.some((p) => p.provider === m.provider)).map((m) => <button key={m.provider} type="button" onClick={() => { setSelectedProvider(m.provider); setModelMenuOpen(false); }} className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted ${selectedProvider === m.provider ? "bg-primary/10" : ""}`}><Sparkles className="mt-0.5 h-4 w-4 text-sky-400" /><span><span className="block text-sm font-medium">{m.label}</span><span className="block text-xs text-muted-foreground">{m.model}</span></span></button>)}
+                    <Link to="/leah/providers" onClick={() => setModelMenuOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-primary hover:bg-muted"><Plus className="h-4 w-4" />{tr("Connect another AI with an API key")}</Link>
+                    
                   </div>
                 </div>}
                 <div className="ml-auto flex items-center gap-1">
