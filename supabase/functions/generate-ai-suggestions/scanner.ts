@@ -414,6 +414,9 @@ async function processWorkspace(sb: Sb, ws: DueWorkspace, deadline: number) {
             { role: "user", content: user },
           ],
           temperature: 0.3,
+          // The findings plus 3–5 post drafts need room; reasoning models also
+          // spend part of the budget before the answer. 1000 cut the JSON short.
+          max_tokens: 4000,
           tools: [ANALYSIS_TOOL],
           tool_choice: { type: "function", function: { name: "scanner_findings" } },
         },
