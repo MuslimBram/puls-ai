@@ -45,6 +45,7 @@ import { format } from "date-fns";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { toast } from "@/components/ui/sonner";
 
 const Dashboard = () => {
   const tr = useTr();
@@ -96,6 +97,47 @@ const Dashboard = () => {
     ? platformBusinesses
     : platformBusinesses.filter((b) => (b.owner_email ?? "").toLowerCase() === activeOwner);
 
+  // Owner only: the platform admins and the businesses each one manages.
+  // Admins see no other admin and only the businesses assigned to them.
+  type AdminRow = { user_id: string; email: string };
+  type AssignmentRow = { id: string; workspace_id: string; user_id: string };
+  const { data: platformAdmins = [] } = useQuery({
+    queryKey: ["owner-platform-admins"],
+    enabled: isPlatformOwner,
+    queryFn: async () => {
+      const [{ data: roleRows, error: roleError }, { data: users, error: usersError }] = await Promise.all([
+        supabase.from("user_roles").select("user_id, role").in("role", ["admin", "super_admin"]),
+        supabase.rpc("platform_registration_directory" as any),
+      ]);
+      if (roleError) throw roleError;
+      if (usersError) throw usersError;
+      const owners = new Set((roleRows ?? []).filter((r) => r.role === "super_admin").map((r) => r.user_id));
+      const emails = new Map(((users ?? []) as Array<{ id: string; email: string }>).map((u) => [u.id, u.email]));
+      return [...new Set((roleRows ?? []).filter((r) => r.role === "admin" && !owners.has(r.user_id)).map((r) => r.user_id))]
+        .map((id) => ({ user_id: id, email: emails.get(id) ?? id.slice(0, 8) })) as AdminRow[];
+    },
+  });
+  const { data: adminAssignments = [], refetch: refetchAssignments } = useQuery({
+    queryKey: ["owner-admin-assignments", platformAdmins.map((a) => a.user_id).join(",")],
+    enabled: isPlatformOwner && platformAdmins.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("workspace_access_assignments" as any)
+        .select("id, workspace_id, user_id").eq("is_active", true)
+        .in("user_id", platformAdmins.map((a) => a.user_id));
+      if (error) throw error;
+      return (data ?? []) as unknown as AssignmentRow[];
+    },
+  });
+  const assignBusiness = async (workspaceId: string, adminId: string) => {
+    const { error } = await supabase.from("workspace_access_assignments" as any)
+      .insert({ workspace_id: workspaceId, user_id: adminId, access_role: "manager", assigned_by: authUser?.id });
+    if (error) toast.error(error.message); else { toast.success(tr("Business assigned to the admin")); refetchAssignments(); }
+  };
+  const unassignBusiness = async (assignmentId: string) => {
+    const { error } = await supabase.from("workspace_access_assignments" as any).delete().eq("id", assignmentId);
+    if (error) toast.error(error.message); else refetchAssignments();
+  };
+
   const { data: knowledgeCount } = useQuery({
     queryKey: ["knowledge-count", profile?.user_id],
     queryFn: async () => {
@@ -144,7 +186,9 @@ const Dashboard = () => {
               {isPlatformOwner ? "Platform Businesses" : tr("My Businesses")}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {tr("Choose a person to see only their businesses. You can open your own businesses; for other people's businesses you see progress only, unless the business approves your access.")}
+              {isPlatformOwner
+                ? tr("Choose a person to see only their businesses. You can open your own businesses; for other people's businesses you see progress only, unless the business approves your access.")
+                : tr("Only your own businesses and those the Owner assigned you to manage.")}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {owners.length > 1 && (
@@ -187,6 +231,30 @@ const Dashboard = () => {
                       <div className="rounded-md border border-border p-2"><p className="text-lg font-semibold text-foreground">{business.thread_count}</p><p className="text-[11px] text-muted-foreground">Conversations</p></div>
                       <div className="rounded-md border border-border p-2"><p className="text-lg font-semibold text-foreground">{business.member_count}</p><p className="text-[11px] text-muted-foreground">Members</p></div>
                     </div>
+                    {isPlatformOwner && platformAdmins.length > 0 && (() => {
+                      const assigned = adminAssignments.filter((a) => a.workspace_id === business.workspace_id);
+                      const free = platformAdmins.filter((a) => !assigned.some((x) => x.user_id === a.user_id));
+                      return (
+                        <div className="space-y-2 rounded-md border border-border p-2">
+                          <p className="text-xs font-medium text-muted-foreground">{tr("Admins managing this business")}</p>
+                          {assigned.length === 0 && <p className="text-xs text-muted-foreground">{tr("No admin yet")}</p>}
+                          {assigned.map((a) => (
+                            <div key={a.id} className="flex items-center justify-between gap-2 text-xs">
+                              <span className="truncate">{platformAdmins.find((p) => p.user_id === a.user_id)?.email}</span>
+                              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => unassignBusiness(a.id)}>{tr("Remove")}</Button>
+                            </div>
+                          ))}
+                          {free.length > 0 && (
+                            <Select value="" onValueChange={(id) => assignBusiness(business.workspace_id, id)}>
+                              <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={tr("Assign to an admin")} /></SelectTrigger>
+                              <SelectContent>
+                                {free.map((a) => <SelectItem key={a.user_id} value={a.user_id}>{a.email}</SelectItem>)}
+                              </SelectContent>
+                            </Select>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {business.my_role === "platform" ? (
                       <p className="rounded-md border border-dashed border-border p-2 text-center text-xs text-muted-foreground">
                         {tr("Progress only. Access to this business's options requires the business's approval.")}
