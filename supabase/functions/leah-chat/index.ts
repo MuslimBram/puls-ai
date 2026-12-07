@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createAdminClient } from "../_shared/admin-client.ts";
 import { resolveLeahSession, rejectWorkspaceInjection } from "../_shared/leah-session.ts";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
+import { handleLeahMedia } from "../_shared/leah-media.ts";
 import { generateProvider, parseProviderId, ProviderKnownError, ProviderUnknownOutcomeError, type LeahProviderId } from "../_shared/leah-provider-client.ts";
 
 // Pulse AI platform keys (Supabase secrets) and the default model for each.
@@ -63,6 +64,10 @@ serve(async (req) => {
     if (workspaceRoleError) throw workspaceRoleError;
     if (!isPlatformAdmin && !workspaceAdmin) {
       return json(req, { error: "LEAH chat requires an administrator role" }, 403);
+    }
+    if (body.action === "media" || body.action === "media_status") {
+      const [status, result] = await handleLeahMedia(admin, session, body);
+      return json(req, result, status);
     }
     const userText = requiredText(body.user, "user", 12000);
     const conversation = Array.isArray(body.conversation) ? body.conversation.slice(-20) : [];
