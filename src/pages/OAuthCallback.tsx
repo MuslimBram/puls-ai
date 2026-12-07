@@ -23,6 +23,21 @@ type PageChoice = {
   profile_picture_url: string | null;
 };
 
+/** The server's own message for a failed call, instead of "non-2xx status code". */
+async function functionErrorMessage(fnError: unknown, data: any): Promise<string> {
+  if (data?.error) return String(data.error);
+  const ctx = (fnError as { context?: Response })?.context;
+  if (ctx && typeof ctx.json === "function") {
+    try {
+      const body = await ctx.clone().json();
+      if (body?.error) return String(body.error);
+    } catch { /* not JSON */ }
+  }
+  return (fnError as Error)?.message || "Failed to connect";
+}
+
+const EXPIRED_HINT = "Koha e hyrjes skadoi. Kthehuni te Channels dhe shtypni përsëri “Hyr përsëri me Facebook”.";
+
 const OAuthCallback = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -63,11 +78,11 @@ const OAuthCallback = () => {
           redirect_uri: `${window.location.origin}/oauth/callback`,
         },
       });
-      if (fnError || data?.error) throw new Error(data?.error || fnError?.message || "Failed to connect");
+      if (fnError || data?.error) throw new Error(await functionErrorMessage(fnError, data));
       showConnected(data);
     } catch (err) {
       setStatus("error");
-      setMessage(err instanceof Error ? err.message : "Connection failed");
+      setMessage(err instanceof Error ? (/expired|Invalid OAuth state/i.test(err.message) ? EXPIRED_HINT : err.message) : "Connection failed");
     } finally {
       setPicking(null);
     }
@@ -110,7 +125,7 @@ const OAuthCallback = () => {
         });
 
         if (fnError || data?.error) {
-          throw new Error(data?.error || fnError?.message || "Failed to connect");
+          throw new Error(await functionErrorMessage(fnError, data));
         }
 
         if (data.needs_page_selection) {
@@ -121,7 +136,7 @@ const OAuthCallback = () => {
         showConnected(data);
       } catch (err) {
         setStatus("error");
-        setMessage(err instanceof Error ? err.message : "Connection failed");
+        setMessage(err instanceof Error ? (/expired|Invalid OAuth state/i.test(err.message) ? EXPIRED_HINT : err.message) : "Connection failed");
       }
     };
 
