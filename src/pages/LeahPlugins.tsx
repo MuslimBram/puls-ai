@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, ChevronDown, Globe, Link2, MessageSquarePlus, Plug, Search, Trash2, Upload, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Globe, KeyRound, Link2, Loader2, MessageSquarePlus, Plug, Search, Stethoscope, Trash2, Upload, XCircle } from "lucide-react";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ type Connector = {
   id: string; kind: Kind; name: string; description: string | null; url: string | null;
   auth_type: "none" | "oauth" | "api_key"; archive_path: string | null; status: "pending_review" | "active" | "disabled" | "rejected";
   created_at: string; created_by: string;
+  credential_hint?: string | null; last_check_status?: "ok" | "failed" | null; last_check_error?: string | null; tool_count?: number | null;
 };
 
 const KIND_LABEL: Record<Kind, string> = {
@@ -50,6 +51,60 @@ export default function LeahPlugins() {
   const [form, setForm] = useState({ name: "", description: "", url: "", auth: "none" as Connector["auth_type"], understood: false });
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [keyFor, setKeyFor] = useState<Connector | null>(null);
+  const [keyValue, setKeyValue] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const leahToken = useRef<string | null>(null);
+
+  // Credentials and connection checks go through the leah-connectors function,
+  // which needs a LEAH session; the key itself is stored in Vault, never here.
+  const callConnectors = async <T,>(body: Record<string, unknown>): Promise<T> => {
+    if (!workspace?.id) throw new Error(tr("Choose a business first."));
+    if (!leahToken.current) {
+      const { data, error } = await supabase.functions.invoke<{ session_token?: string; error?: string }>("leah-session", { body: { workspace_id: workspace.id, mode: "direct" } });
+      if (error || !data?.session_token) throw new Error(data?.error || tr("Could not open LEAH"));
+      leahToken.current = data.session_token;
+    }
+    const { data, error } = await supabase.functions.invoke("leah-connectors", { body, headers: { "X-Leah-Session": leahToken.current } });
+    if (error) {
+      const ctx = (error as { context?: Response }).context;
+      let message = error.message;
+      try { const b = await ctx?.clone().json(); if (b?.error) message = b.error; } catch { /* keep message */ }
+      throw new Error(message);
+    }
+    return data as T;
+  };
+
+  const saveKey = async () => {
+    if (!keyFor || keyValue.trim().length < 8) return;
+    setBusy(keyFor.id);
+    try {
+      await callConnectors({ action: "credential.save", connector_id: keyFor.id, secret: keyValue.trim() });
+      toast.success(tr("Key saved securely."));
+      setKeyFor(null); setKeyValue(""); void load();
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(null); }
+  };
+
+  const removeKey = async (c: Connector) => {
+    setBusy(c.id);
+    try { await callConnectors({ action: "credential.remove", connector_id: c.id }); void load(); }
+    catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(null); }
+  };
+
+  const testConnector = async (c: Connector) => {
+    setBusy(c.id);
+    try {
+      const r = await callConnectors<{ ok: boolean; error_code: string | null; tools: Array<{ name: string; access: "read" | "write" }> }>({ action: "connector.test", connector_id: c.id });
+      if (r.ok) {
+        const writes = r.tools.filter((t) => t.access === "write").length;
+        toast.success(`${tr("Connected")}: ${r.tools.length} ${tr("tools")}, ${writes} ${tr("ask for confirmation")}.`);
+      } else toast.error(`${tr("Connection failed")}: ${r.error_code}`);
+      void load();
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(null); }
+  };
 
   const load = useCallback(async () => {
     if (!workspace?.id) return;
@@ -164,7 +219,21 @@ export default function LeahPlugins() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{c.name}</p>
                   <p className="truncate text-xs text-muted-foreground">{tr(KIND_LABEL[c.kind])}{c.url ? ` · ${c.url}` : ""}{c.description ? ` · ${c.description}` : ""}</p>
+                  {c.kind === "mcp_server" && (
+                    <p className="truncate text-xs text-muted-foreground">
+                      {c.auth_type !== "none" && (c.credential_hint ? `${tr("Key")}: ${c.credential_hint}` : tr("No key saved yet"))}
+                      {c.last_check_status === "ok" && ` · ${tr("Connected")}: ${c.tool_count ?? 0} ${tr("tools")}`}
+                      {c.last_check_status === "failed" && ` · ${tr("Connection failed")}: ${c.last_check_error ?? ""}`}
+                    </p>
+                  )}
                 </div>
+                {busy === c.id && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                {canManage && c.kind === "mcp_server" && c.auth_type !== "none" && (
+                  <Button size="sm" variant="outline" className="h-8" disabled={busy !== null} onClick={() => { setKeyValue(""); setKeyFor(c); }}><KeyRound className="mr-1 h-3.5 w-3.5" />{tr(c.credential_hint ? "Change key" : "Add key")}</Button>
+                )}
+                {canManage && c.kind === "mcp_server" && (
+                  <Button size="sm" variant="outline" className="h-8" disabled={busy !== null} onClick={() => void testConnector(c)}><Stethoscope className="mr-1 h-3.5 w-3.5" />{tr("Test")}</Button>
+                )}
                 {statusBadge(c.status)}
                 {canManage && c.status !== "active" && (
                   <Button size="sm" variant="outline" className="h-8" onClick={() => void setStatus(c.id, "active")}><CheckCircle2 className="mr-1 h-3.5 w-3.5" />{tr("Approve")}</Button>
@@ -179,7 +248,7 @@ export default function LeahPlugins() {
             ))}
           </CardContent>
         </Card>
-        <p className="text-xs text-muted-foreground">{tr("LEAH does not call these plugins in chat yet; approved ones are kept ready for that step.")}</p>
+        <p className="text-xs text-muted-foreground">{tr("LEAH uses active connectors in chat with Anthropic and OpenAI models. Actions that may change or delete data run only after you confirm them.")}</p>
       </div>
 
       <Dialog open={dialog !== null} onOpenChange={(open) => { if (!open) setDialog(null); }}>
@@ -220,6 +289,20 @@ export default function LeahPlugins() {
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDialog(null)}>{tr("Cancel")}</Button>
             <Button disabled={saving || !form.understood || !form.name.trim() || !isHttpsUrl(form.url.trim())} onClick={() => void saveUrlEntry()}>{tr("Add")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={keyFor !== null} onOpenChange={(open) => { if (!open) { setKeyFor(null); setKeyValue(""); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{tr(keyFor?.auth_type === "oauth" ? "OAuth access token" : "API key")} · {keyFor?.name}</DialogTitle>
+            <DialogDescription>{tr("It is stored encrypted in Vault and sent only to this connector's server as a Bearer token. It is never shown again.")}</DialogDescription>
+          </DialogHeader>
+          <Input type="password" autoComplete="off" value={keyValue} onChange={(e) => setKeyValue(e.target.value)} placeholder="••••••••" />
+          <DialogFooter>
+            {keyFor?.credential_hint && <Button variant="ghost" className="mr-auto text-destructive" disabled={busy !== null} onClick={() => { const c = keyFor; setKeyFor(null); if (c) void removeKey(c); }}>{tr("Remove key")}</Button>}
+            <Button variant="ghost" onClick={() => setKeyFor(null)}>{tr("Cancel")}</Button>
+            <Button disabled={busy !== null || keyValue.trim().length < 8} onClick={() => void saveKey()}>{tr("Save")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
