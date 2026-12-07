@@ -49,7 +49,21 @@ export const WorkspaceProvider = ({ children }: { children: ReactNode }) => {
       if (error) {
         console.error("[Workspace] load failed:", error.message);
       }
-      const list = (data ?? []) as Workspace[];
+      let list = (data ?? []) as Workspace[];
+
+      // Platform staff can read every workspace row, but they may only WORK inside
+      // the businesses they own, belong to, or were assigned to with the business's
+      // approval. Other businesses stay visible as progress only (Dashboard), never
+      // as an active workspace with access to their options.
+      const { data: scope, error: scopeError } = await supabase.rpc("admin_business_overview" as any);
+      if (!scopeError && Array.isArray(scope)) {
+        const allowed = new Set(
+          (scope as Array<{ workspace_id: string; my_role: string }>)
+            .filter((row) => row.my_role !== "platform")
+            .map((row) => row.workspace_id),
+        );
+        list = list.filter((w) => w.owner_id === user.id || allowed.has(w.id));
+      }
       setWorkspaces(list);
 
       // Restore last active or pick first
