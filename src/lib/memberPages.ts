@@ -51,6 +51,7 @@ export const MEMBER_PAGES: Record<string, MemberPageInfo> = {
   "/saas-health": { sq: ["Shëndeti i platformës", "Treguesit e rritjes dhe të qëndrueshmërisë së Pulse AI."], en: ["SaaS Health", "Growth and stability indicators of Pulse AI."], admin: true },
   "/system-status": { sq: ["Gjendja e sistemit", "A punojnë shërbimet dhe funksionet e platformës."], en: ["System Status", "Whether platform services and functions are running."], admin: true },
   "/leah/providers": { sq: ["Ofruesit e LEAH", "Modelet AI që përdor LEAH."], en: ["LEAH Providers", "The AI models LEAH uses."], admin: true },
+  "/leah/plugins": { sq: ["Shtesat e LEAH", "Lidhjet dhe shtesat që LEAH mund të përdorë."], en: ["LEAH Plugins", "Connectors and plugins LEAH can use."], admin: true },
 };
 
 export function memberPageInfo(pathname: string): MemberPageInfo | null {
