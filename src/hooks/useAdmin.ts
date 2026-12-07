@@ -55,7 +55,7 @@ export const useAdminData = () => {
   const leads = useQuery({
     queryKey: ["admin-leads"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("leads").select("*").order("created_at", { ascending: false }).limit(100);
+      const { data, error } = await supabase.from("leads").select("*").order("created_at", { ascending: false }).limit(500);
       if (error) throw error;
       return data;
     },
