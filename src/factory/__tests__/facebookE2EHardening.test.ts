@@ -6,6 +6,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const modal = read("src/components/channels/ChannelConnectionModal.tsx");
 const start = read("supabase/functions/instagram-oauth-start/index.ts");
 const callback = read("supabase/functions/instagram-oauth-callback/index.ts");
+const shared = read("supabase/functions/_shared/social-channel.ts");
 const send = read("supabase/functions/send-meta-message/index.ts");
 const sendHook = read("src/hooks/useSendMessage.ts");
 const migration = read("supabase/migrations/20260824053200_oauth_states_workspace_scope.sql");
@@ -33,8 +34,8 @@ describe("Facebook full E2E hardening", () => {
     expect(callback).toContain('stateRow.channel_type === "facebook"');
     expect(callback).toContain('/me/accounts');
     expect(callback).toContain('encryptForStorage(String(p.access_token))');
-    expect(callback).toContain('credentials: { page_access_token: page.token }');
-    expect(callback).toContain('connection_status: "connected"');
+    expect(shared).toContain('credentials: { page_access_token: page.token }');
+    expect(shared).toContain('connection_status: "connected"');
     expect(callback).not.toContain('settings: { access_token: accessToken }');
   });
 
