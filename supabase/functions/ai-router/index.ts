@@ -339,14 +339,46 @@ async function callProvider(
     timeoutMs?: number;
   };
 
-  const apiKey = apiKeys[p.keyEnv]
-    ?? Deno.env.get(p.keyEnv)
-    ?? (p.keyEnvFallback ? Deno.env.get(p.keyEnvFallback) : undefined);
-  if (!apiKey) {
+  // Every configured key for this provider, in order: the provider's own
+  // secret, its fallback, then the LEAH_<NAME>_CODE_API_KEY copy LEAH uses.
+  // A key that is rejected (401/402/403 or no credit) moves on to the next one.
+  const leahEnv = `LEAH_${p.keyEnv.replace(/_API_(KEY|TOKEN)$/, "")}_CODE_API_KEY`;
+  const keys = [...new Set([
+    apiKeys[p.keyEnv],
+    Deno.env.get(p.keyEnv),
+    p.keyEnvFallback ? Deno.env.get(p.keyEnvFallback) : undefined,
+    Deno.env.get(leahEnv),
+  ].map((k) => k?.trim() ?? "").filter(Boolean))];
+  if (!keys.length) {
     // Missing key = AUTH_OR_CONFIG_FAILURE — eligible for failover to next provider
     throw new Error(`${p.name}: permanent_failure (auth) API key not configured: ${p.keyEnv}`);
   }
+  let lastKeyError: unknown;
+  for (const apiKey of keys) {
+    try {
+      return await callProviderWithKey(p, providerKey, apiKey, messages, systemPrompt, maxTokens);
+    } catch (e) {
+      lastKeyError = e;
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/\((401|402|403)\)/.test(msg)) throw e;
+    }
+  }
+  throw lastKeyError;
+}
 
+async function callProviderWithKey(
+  p: typeof PROVIDERS[ProviderKey] & {
+    keyEnvFallback?: string;
+    modelEnvOverride?: string;
+    endpointEnvOverride?: string;
+    timeoutMs?: number;
+  },
+  providerKey: ProviderKey,
+  apiKey: string,
+  messages: Array<{ role: string; content: string }>,
+  systemPrompt: string,
+  maxTokens: number,
+): Promise<{ text: string; tokensIn: number; tokensOut: number; modelUsed?: string }> {
   const model = p.modelEnvOverride ? (Deno.env.get(p.modelEnvOverride) ?? p.model) : p.model;
   const endpoint = (p.endpointEnvOverride ? Deno.env.get(p.endpointEnvOverride) : null) ?? p.endpoint;
   const timeoutMs = p.timeoutMs ?? 25_000;
@@ -447,6 +479,11 @@ async function parseProviderResponse(
 ): Promise<{ text: string; tokensIn: number; tokensOut: number; modelUsed?: string }> {
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
+    // Some providers (Anthropic) answer an empty balance with 400. That is the
+    // account, not the request: report it as 402 so the chain moves on.
+    if (res.status === 400 && /credit balance|insufficient[_ ](quota|balance|credit)|billing|payment required|quota/i.test(errText)) {
+      throw new Error(`${providerName}: permanent_failure (402) quota_exhausted`);
+    }
     if (res.status === 400 || res.status === 401 || res.status === 402 || res.status === 403) {
       throw new Error(`${providerName}: permanent_failure (${res.status})`);
     }
