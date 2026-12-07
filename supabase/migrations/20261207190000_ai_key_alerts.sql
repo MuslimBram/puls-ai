@@ -91,7 +91,9 @@ begin
     returning * into a;
     should_notify := true;
   else
-    should_notify := a.status = 'resolved' or a.reason <> _reason
+    -- Not on a change of reason: an AI with several keys can fail one way on
+    -- one key and another way on the next, which would notify on every call.
+    should_notify := a.status = 'resolved'
       or a.last_notified_at is null or a.last_notified_at < now() - interval '24 hours';
     update public.ai_key_alerts
        set reason = _reason, status = 'open', resolved_at = null,
