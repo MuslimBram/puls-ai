@@ -8,8 +8,15 @@ const config = read("supabase/config.toml");
 
 describe("Meta deauthorize E2E contract", () => {
   it("binds new professional Facebook connections to the app-scoped Facebook user", () => {
-    expect(callback).toContain('userUrl.searchParams.set("fields", "id")');
+    expect(callback).toContain('userUrl.searchParams.set("fields", "id,name")');
     expect(callback).toContain("facebook_user_id: facebookUserId");
+  });
+
+  it("keeps Pages from several Facebook accounts side by side, labelled by account", () => {
+    expect(callback).toContain('.eq(`settings->>${input.matchKey}`, matchValue)');
+    expect(callback).toContain('.eq("business_id", input.businessId)');
+    expect(callback).toContain("facebook_user_name: page.facebook_user_name ?? null");
+    expect(callback).toContain('matchKey: "page_id"');
   });
 
   it("accepts only HMAC-SHA256 signed requests verified with the Meta app secret", () => {

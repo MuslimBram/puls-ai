@@ -19,6 +19,7 @@ type PageChoice = {
   id: string;
   name: string | null;
   category: string | null;
+  facebook_user_name?: string | null;
   instagram_username: string | null;
   profile_picture_url: string | null;
 };
@@ -159,7 +160,9 @@ const OAuthCallback = () => {
         {status === "choose" && (
           <>
             <h2 className="text-xl font-semibold">Zgjidhni faqen Facebook</h2>
-            <p className="text-muted-foreground">Meta ktheu {pages.length} faqe. Zgjidhni atë që i përket këtij biznesi; Instagram-i i saj lidhet bashkë me të.</p>
+            <p className="text-muted-foreground">
+              Meta ktheu {pages.length} faqe{pages[0]?.facebook_user_name ? <> nga llogaria <strong>{pages[0].facebook_user_name}</strong></> : null}. Zgjidhni atë që i përket këtij biznesi; Instagram-i i saj lidhet bashkë me të. Faqet e lidhura më parë nuk fshihen.
+            </p>
             <ul className="space-y-2 text-left">
               {pages.map((page) => (
                 <li key={page.id}>

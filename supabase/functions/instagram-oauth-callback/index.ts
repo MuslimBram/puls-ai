@@ -28,6 +28,8 @@ type PendingPage = {
   category: string | null;
   token: string;
   facebook_user_id: string | null;
+  // Name of the Facebook account that authorized; labels the channel.
+  facebook_user_name?: string | null;
   instagram: { id: string; username: string | null; name: string | null; profile_picture_url: string | null } | null;
 };
 
@@ -35,6 +37,7 @@ const publicPage = (p: PendingPage) => ({
   id: p.id,
   name: p.name,
   category: p.category,
+  facebook_user_name: p.facebook_user_name ?? null,
   instagram_username: p.instagram?.username ?? null,
   profile_picture_url: p.instagram?.profile_picture_url ?? null,
 });
@@ -50,13 +53,21 @@ async function upsertSocialChannel(
     settings: Record<string, unknown>;
     credentials: Record<string, string>;
     providerMetadata: Record<string, unknown>;
+    // Which settings key identifies this account (page_id / instagram_account_id).
+    // A Page or account already connected for this business is refreshed; any
+    // other one gets its own channel, so Pages from several Facebook accounts
+    // and several businesses live side by side instead of replacing each other.
+    matchKey: "page_id" | "instagram_account_id";
   },
 ) {
+  const matchValue = String(input.settings[input.matchKey] ?? "");
   const { data: existing, error: findError } = await sb
     .from("channels")
     .select("id")
     .eq("workspace_id", input.workspaceId)
+    .eq("business_id", input.businessId)
     .eq("channel_type", input.channelType)
+    .eq(`settings->>${input.matchKey}`, matchValue)
     .limit(1)
     .maybeSingle();
   if (findError) throw findError;
@@ -148,7 +159,11 @@ serve(async (req: Request) => {
         workspaceId,
         businessId, // R111-C1: Pass business_id
         channelType: "facebook",
-        channelName: page.name || "Facebook",
+        // The account name tells apart Pages that come from different Facebook logins.
+        channelName: page.facebook_user_name
+          ? `${page.name || "Facebook"} · ${page.facebook_user_name}`
+          : (page.name || "Facebook"),
+        matchKey: "page_id",
         settings: {
           page_id: page.id,
           instagram_account_id: page.instagram?.id ?? null,
@@ -160,6 +175,7 @@ serve(async (req: Request) => {
           instagram_username: page.instagram?.username ?? null,
           oauth_provider: "facebook",
           facebook_user_id: page.facebook_user_id,
+          facebook_user_name: page.facebook_user_name ?? null,
         },
       });
       await sb.from("oauth_states").delete().eq("state", state).eq("user_id", user.id);
@@ -215,9 +231,9 @@ serve(async (req: Request) => {
       const userAccessToken = String(longData.access_token || exchange.access_token);
 
       const userUrl = new URL(`https://graph.facebook.com/${graphVersion}/me`);
-      userUrl.searchParams.set("fields", "id");
+      userUrl.searchParams.set("fields", "id,name");
       const userRes = await fetch(userUrl, { headers: { Authorization: `Bearer ${userAccessToken}` } });
-      const facebookUser = await userRes.json() as { id?: string; error?: { message?: string } };
+      const facebookUser = await userRes.json() as { id?: string; name?: string; error?: { message?: string } };
       if (!userRes.ok || !facebookUser.id) {
         throw new Error(facebookUser.error?.message || "Unable to resolve Facebook user identity");
       }
@@ -239,6 +255,7 @@ serve(async (req: Request) => {
         category: p.category ? String(p.category) : null,
         token: await encryptForStorage(String(p.access_token)),
         facebook_user_id: facebookUserId,
+        facebook_user_name: facebookUser.name ? String(facebookUser.name) : null,
         instagram: p.instagram_business_account?.id ? {
           id: String(p.instagram_business_account.id),
           username: p.instagram_business_account.username ?? null,
@@ -302,6 +319,7 @@ serve(async (req: Request) => {
       businessId, // R111-C1: Pass business_id
       channelType: "instagram",
       channelName: String(profile.name || profile.username || "Instagram"),
+      matchKey: "instagram_account_id",
       settings: { instagram_account_id: String(profile.id) },
       credentials: { access_token: await encryptForStorage(accessToken) },
       providerMetadata: {
