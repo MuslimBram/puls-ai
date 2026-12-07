@@ -12,9 +12,9 @@ import { ShieldCheck, Clock, ArrowRight, Loader2 } from "lucide-react";
 
 interface CommunityProfileRecord {
   user_id: string;
-  status: string;
   verification_status: string;
-  under_review_until: string;
+  review_ends_at: string | null;
+  suspended_until?: string | null;
   offer_type?: string | null;
 }
 
@@ -174,16 +174,18 @@ export default function LidhjetOnboarding() {
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-semibold">Profile Status:</span>
                     <Badge variant="outline" className="uppercase text-xs">
-                      {profile.status}
+                      {profile.suspended_until && new Date(profile.suspended_until) > new Date() ? "suspended" : "active"}
                     </Badge>
                   </div>
 
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground pt-2 border-t border-border/50">
-                    <Clock className="h-4 w-4 text-amber-500 shrink-0" />
-                    <span>
-                      Review window ends: {new Date(profile.under_review_until).toLocaleString()}
-                    </span>
-                  </div>
+                  {profile.review_ends_at && (
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground pt-2 border-t border-border/50">
+                      <Clock className="h-4 w-4 text-amber-500 shrink-0" />
+                      <span>
+                        Review window ends: {new Date(profile.review_ends_at).toLocaleString()}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex justify-end gap-3">
