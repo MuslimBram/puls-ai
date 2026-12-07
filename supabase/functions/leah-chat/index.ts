@@ -157,9 +157,30 @@ serve(async (req) => {
     }
     const binding_ = { provider: used.provider, model: used.model };
 
+    // The conversation this exchange belongs to: an existing one of this
+    // workspace when the client sends its id, otherwise a new one titled
+    // from the request.
+    const requestedThread = typeof body.thread_id === "string" && /^[0-9a-f-]{36}$/i.test(body.thread_id) ? body.thread_id : null;
+    let threadId: string | null = null;
+    if (requestedThread) {
+      const { data: thread } = await admin.from("leah_work_threads").select("id")
+        .eq("id", requestedThread).eq("workspace_id", session.workspaceId).maybeSingle();
+      threadId = thread?.id ?? null;
+    }
+    if (!threadId) {
+      const { data: created, error: threadError } = await admin.from("leah_work_threads")
+        .insert({ workspace_id: session.workspaceId, user_id: session.userId, title: userText.replace(/\s+/g, " ").slice(0, 80) })
+        .select("id").single();
+      if (threadError) throw threadError;
+      threadId = created.id;
+    } else {
+      await admin.from("leah_work_threads").update({ updated_at: new Date().toISOString() }).eq("id", threadId);
+    }
+
     const { data: savedHistory, error: saveHistoryError } = await admin
       .from("leah_work_history")
       .insert({
+        thread_id: threadId,
         workspace_id: session.workspaceId,
         user_id: session.userId,
         user_message: userText,
@@ -180,6 +201,7 @@ serve(async (req) => {
       provider_request_id: result.providerRequestId,
       usage: result.usage,
       history_id: savedHistory.id,
+      thread_id: threadId,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Internal LEAH chat error";
