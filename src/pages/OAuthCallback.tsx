@@ -129,6 +129,12 @@ const OAuthCallback = () => {
           throw new Error(await functionErrorMessage(fnError, data));
         }
 
+        // Owners: every Page went to the shared list; split them by business there.
+        if (data.pooled) {
+          navigate(`/faqet-facebook?ngarkuar=${encodeURIComponent(String(data.page_count ?? 0))}`, { replace: true });
+          return;
+        }
+
         if (data.needs_page_selection) {
           setPages(data.pages ?? []);
           setStatus("choose");
