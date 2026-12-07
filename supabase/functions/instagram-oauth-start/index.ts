@@ -54,7 +54,8 @@ serve(async (req) => {
       channel_type: channelType,
       redirect_uri: redirectUri,
       business_id: businessId, // R111-C1: Store business_id
-      expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      // 30 minutes: choosing Pages and Instagram accounts at Meta can take a while.
+      expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
     });
     if (stateError) throw stateError;
 
