@@ -68,7 +68,9 @@
   style.textContent = `
     :host { all: initial; }
     * { box-sizing: border-box; }
-    .pulse-wrap { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111827; }
+    /* The wrapper spans the screen width on phones; only its children take clicks. */
+    .pulse-wrap > * { pointer-events: auto; }
+    .pulse-wrap { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; pointer-events: none; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111827; }
     .pulse-launcher { width: 56px; height: 56px; border: 0; border-radius: 999px; background: ${color}; color: white; cursor: pointer; box-shadow: 0 12px 30px rgba(0,0,0,.2); font-size: 24px; display: grid; place-items: center; margin-left: auto; }
     .pulse-launcher:focus-visible, .pulse-close:focus-visible, .pulse-send:focus-visible, .pulse-input:focus-visible { outline: 3px solid rgba(59,130,246,.35); outline-offset: 2px; }
     .pulse-panel { width: min(360px, calc(100vw - 32px)); height: min(520px, calc(100vh - 104px)); background: #fff; border: 1px solid rgba(15,23,42,.12); border-radius: 18px; box-shadow: 0 22px 60px rgba(0,0,0,.22); overflow: hidden; margin-bottom: 12px; display: none; flex-direction: column; }
