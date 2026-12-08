@@ -139,6 +139,75 @@ function resolveRecipient(msg: InboxMessage): { ok: true; to: string } | { ok: f
   return { ok: false, reason: "channel_type_unsupported" };
 }
 
+// ── Business data ───────────────────────────────────────────────────────────
+const MAX_CATALOG_ITEMS = 30;
+
+function stockLabel(data: Record<string, unknown>): string {
+  const qty = data.stock_quantity ?? data.stock;
+  if (typeof qty === "number") return qty > 0 ? `in stock: ${qty}` : "out of stock";
+  const status = typeof data.stock_status === "string" ? data.stock_status : "";
+  if (status === "instock") return "in stock";
+  if (status === "outofstock") return "out of stock";
+  return status ? `stock: ${status}` : "";
+}
+
+async function loadCatalog(sb: SupabaseClient, workspaceId: string): Promise<string[]> {
+  const { data, error } = await sb
+    .from("business_knowledge_items")
+    .select("item_type, title, summary, structured_data, canonical_url")
+    .eq("workspace_id", workspaceId)
+    .eq("is_current", true)
+    .in("item_type", ["product", "service", "faq"])
+    .order("confidence", { ascending: false })
+    .limit(MAX_CATALOG_ITEMS);
+  if (error || !data) return [];
+  return data.map((row) => {
+    const d = (row.structured_data ?? {}) as Record<string, unknown>;
+    const facts = [
+      d.price !== undefined && d.price !== null && d.price !== "" ? `price: ${d.price}${d.currency ? ` ${d.currency}` : ""}` : "",
+      row.item_type === "product" ? stockLabel(d) : "",
+      row.canonical_url ? String(row.canonical_url) : "",
+    ].filter(Boolean).join("; ");
+    const summary = String(row.summary ?? "").replace(/\s+/g, " ").slice(0, 200);
+    return `- [${row.item_type}] ${row.title ?? "untitled"}${summary ? ` — ${summary}` : ""}${facts ? ` (${facts})` : ""}`;
+  });
+}
+
+async function loadVisitorContext(sb: SupabaseClient, workspaceId: string, msg: InboxMessage): Promise<string[]> {
+  const meta = (msg.metadata ?? {}) as Record<string, unknown>;
+  const keys = [meta.visitor_key, msg.sender_identifier]
+    .filter((k): k is string => typeof k === "string" && k.trim().length > 0);
+  if (keys.length === 0) return [];
+
+  const { data: profile } = await sb
+    .from("visitor_profiles")
+    .select("id, classification, total_visits, total_pages_viewed, total_conversations, first_seen_at, last_visit_at, tags")
+    .eq("workspace_id", workspaceId)
+    .in("visitor_identifier", keys)
+    .order("last_visit_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!profile) return [];
+
+  const out = [
+    `- Stage: ${profile.classification ?? "unknown"}; visits: ${profile.total_visits ?? 0}; pages viewed: ${profile.total_pages_viewed ?? 0}; conversations: ${profile.total_conversations ?? 0}.`,
+  ];
+  if (profile.first_seen_at) out.push(`- First seen: ${String(profile.first_seen_at).slice(0, 10)}.`);
+  if (Array.isArray(profile.tags) && profile.tags.length) out.push(`- Tags: ${profile.tags.slice(0, 8).join(", ")}.`);
+
+  const { data: events } = await sb
+    .from("visitor_events")
+    .select("event_type, event_title")
+    .eq("workspace_id", workspaceId)
+    .eq("visitor_id", profile.id)
+    .eq("event_type", "page_view")
+    .order("created_at", { ascending: false })
+    .limit(10);
+  const titles = [...new Set((events ?? []).map((e) => String(e.event_title ?? "").trim()).filter(Boolean))].slice(0, 6);
+  if (titles.length) out.push(`- Recently looked at: ${titles.map((t) => t.slice(0, 80)).join(" | ")}.`);
+  return out;
+}
+
 // ── Prompt assembly ─────────────────────────────────────────────────────────
 async function buildPrompt(
   sb: SupabaseClient,
@@ -174,11 +243,21 @@ async function buildPrompt(
   if (agent?.business_hours) lines.push(`Business hours: ${JSON.stringify(agent.business_hours)}`);
   if (agent?.custom_instructions) lines.push(`\nSPECIAL INSTRUCTIONS:\n${agent.custom_instructions}`);
 
+  // This business's own catalog: products (with stock), services and FAQs.
+  const catalog = await loadCatalog(sb, job.workspace_id);
+  if (catalog.length > 0) lines.push("", "CATALOG (this business only):", ...catalog);
+
+  // What this visitor did before, so the reply fits them.
+  const visitor = await loadVisitorContext(sb, job.workspace_id, msg);
+  if (visitor.length > 0) lines.push("", "ABOUT THIS CUSTOMER (private, never quote it back):", ...visitor);
+
   lines.push(
     "",
     "Rules:",
     "- Answer only from the business context above.",
     "- Never invent prices, dates, availability or promises.",
+    "- Prices and stock only as written in the catalog; if an item shows no stock, say you will check.",
+    "- Use what you know about the customer to suggest what fits them, but never say you tracked their visits.",
     "- If you do not know, say so plainly and offer to have a colleague follow up.",
     "- Keep it to 2-4 sentences and end with a clear next step.",
     "- Write the reply text only. No preamble, no quoting, no signature block.",

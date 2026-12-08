@@ -57,6 +57,78 @@ async function resolveAuthorizedWorkspaceId(
   return [...candidates][0];
 }
 
+const MAX_DRAFTS_PER_RUN = 20;
+
+async function isEmailSuppressed(
+  supabase: ReturnType<typeof createClient>,
+  workspaceId: string,
+  email: string,
+): Promise<boolean> {
+  // Consent rows are keyed by lead; find this person's leads through the Inbox.
+  const { data: msgs } = await supabase
+    .from("inbox_messages")
+    .select("id")
+    .eq("workspace_id", workspaceId)
+    .eq("sender_identifier", email)
+    .limit(20);
+  const ids = (msgs ?? []).map((m: { id: string }) => m.id);
+  if (ids.length === 0) return false;
+  const { data: leads } = await supabase.from("leads").select("id").in("inbox_message_id", ids).limit(20);
+  const leadIds = (leads ?? []).map((l: { id: string }) => l.id);
+  if (leadIds.length === 0) return false;
+  const { data: rows } = await supabase
+    .from("contact_consent")
+    .select("consented, is_suppressed, opt_out_date")
+    .eq("workspace_id", workspaceId)
+    .eq("channel", "email")
+    .in("lead_id", leadIds);
+  return (rows ?? []).some((r: { consented: boolean; is_suppressed: boolean | null; opt_out_date: string | null }) =>
+    r.consented === false || r.is_suppressed === true || !!r.opt_out_date
+  );
+}
+
+async function draftFollowUp(args: {
+  workspaceId: string;
+  authHeader: string;
+  name: string | null;
+  rule: "within_24h" | "consented_email";
+  channel: string;
+  messages: string[];
+  catalogText: string;
+  stage: string;
+}): Promise<string | null> {
+  const system = [
+    "You write one short follow-up message from a business to a person who contacted it.",
+    "Write in the same language the person wrote in.",
+    "Goal: help them take the next step to become a customer, by answering what they were interested in.",
+    "Use only the catalog below. Never invent prices, discounts, stock, deadlines or testimonials.",
+    "No pressure tactics and no false urgency. 2-4 sentences, one clear next step.",
+    args.rule === "consented_email"
+      ? "This is an email to someone who agreed to be contacted. End with one line saying they can reply STOP to stop these emails."
+      : `This is a reply on ${args.channel} within 24 hours of their last message.`,
+    "Return the message text only.",
+  ].join("\n");
+  const user = [
+    `Name: ${args.name || "unknown"}`,
+    `Stage: ${args.stage}`,
+    `Their recent messages:\n${args.messages.join("\n") || "(none)"}`,
+    `Catalog:\n${args.catalogText || "(empty)"}`,
+  ].join("\n\n");
+  try {
+    const out = await callAIRouter([{ role: "user", content: user }], system, {
+      taskType: "sales_reply",
+      workspaceId: args.workspaceId,
+      authHeader: args.authHeader,
+      maxTokens: 400,
+    });
+    const text = String(out ?? "").trim();
+    return text ? text.slice(0, 1500) : null;
+  } catch (e) {
+    console.error("score-visitors draft failed:", e instanceof Error ? e.message : "unknown");
+    return null;
+  }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: getCors(req) });
 
@@ -108,7 +180,7 @@ serve(async (req) => {
 
     const { data: inboxMessages } = await supabase
       .from("inbox_messages")
-      .select("sender_identifier, sender_name, message_content, created_at")
+      .select("sender_identifier, sender_name, message_content, created_at, channel_type, direction, metadata")
       .eq("workspace_id", workspaceId)
       .order("created_at", { ascending: false })
       .limit(500);
@@ -121,7 +193,24 @@ serve(async (req) => {
       lastVisit: string;
       firstSeen: string;
       messages: string[];
+      lastInboundAt: string | null;
+      lastInboundChannel: string | null;
     }>();
+
+    // The business's own catalog, used to write relevant follow-ups.
+    const { data: catalogRows } = await supabase
+      .from("business_knowledge_items")
+      .select("item_type, title, summary")
+      .eq("workspace_id", workspaceId)
+      .eq("is_current", true)
+      .in("item_type", ["product", "service"])
+      .order("confidence", { ascending: false })
+      .limit(12);
+    const catalogText = (catalogRows ?? [])
+      .map((r) => `- [${r.item_type}] ${r.title ?? ""}${r.summary ? ` — ${String(r.summary).slice(0, 140)}` : ""}`)
+      .join("\n");
+    let draftsLeft = MAX_DRAFTS_PER_RUN;
+    let drafted = 0;
 
     for (const conv of conversations ?? []) {
       const id = conv.visitor_email || conv.visitor_name || "anonymous";
@@ -133,6 +222,8 @@ serve(async (req) => {
         lastVisit: conv.created_at,
         firstSeen: conv.created_at,
         messages: [],
+        lastInboundAt: null,
+        lastInboundChannel: null,
       };
       existing.name = existing.name || conv.visitor_name;
       existing.email = existing.email || conv.visitor_email;
@@ -144,7 +235,11 @@ serve(async (req) => {
     }
 
     for (const msg of inboxMessages ?? []) {
-      const id = msg.sender_identifier || msg.sender_name || "anonymous";
+      // Our own replies are not visitor behaviour.
+      if (msg.direction === "outbound") continue;
+      const meta = (msg.metadata ?? {}) as Record<string, unknown>;
+      const visitorKey = typeof meta.visitor_key === "string" ? meta.visitor_key : "";
+      const id = visitorKey || msg.sender_identifier || msg.sender_name || "anonymous";
       const existing = visitorMap.get(id) || {
         name: null,
         email: null,
@@ -153,7 +248,15 @@ serve(async (req) => {
         lastVisit: msg.created_at,
         firstSeen: msg.created_at,
         messages: [],
+        lastInboundAt: null,
+        lastInboundChannel: null,
       };
+      if (!existing.lastInboundAt || msg.created_at > existing.lastInboundAt) {
+        existing.lastInboundAt = msg.created_at;
+        existing.lastInboundChannel = msg.channel_type ?? null;
+      }
+      const metaEmail = typeof meta.visitor_email === "string" ? meta.visitor_email : "";
+      existing.email = existing.email || metaEmail || (String(msg.sender_identifier ?? "").includes("@") ? msg.sender_identifier : null);
       existing.name = existing.name || msg.sender_name;
       existing.visits++;
       existing.conversations++;
@@ -206,13 +309,15 @@ serve(async (req) => {
         }
       }
 
+      // A profile belongs to the workspace, not to whichever member ran the scoring.
       const { data: existing } = await supabase
         .from("visitor_profiles")
-        .select("id")
+        .select("id, metadata, visitor_email, total_visits, total_pages_viewed")
         .eq("workspace_id", workspaceId)
-        .eq("user_id", user.id)
         .eq("visitor_identifier", identifier)
+        .limit(1)
         .maybeSingle();
+      let profileId: string | null = existing?.id ?? null;
 
       if (existing) {
         await supabase
@@ -221,16 +326,17 @@ serve(async (req) => {
             workspace_id: workspaceId,
             classification: aiClassification,
             intent_score: intentScore,
-            total_visits: data.visits,
+            // The tracker counts real visits; keep the larger of the two counts.
+            total_visits: Math.max(existing.total_visits ?? 0, data.visits),
             total_conversations: data.conversations,
             last_visit_at: data.lastVisit,
             visitor_name: data.name,
-            visitor_email: data.email,
+            visitor_email: data.email || existing.visitor_email,
             updated_at: new Date().toISOString(),
           })
           .eq("id", existing.id);
       } else {
-        await supabase.from("visitor_profiles").insert({
+        const { data: inserted } = await supabase.from("visitor_profiles").insert({
           user_id: user.id,
           workspace_id: workspaceId,
           visitor_identifier: identifier,
@@ -242,34 +348,91 @@ serve(async (req) => {
           total_conversations: data.conversations,
           last_visit_at: data.lastVisit,
           first_seen_at: data.firstSeen,
-        });
+        }).select("id").single();
+        profileId = (inserted?.id as string | undefined) ?? null;
       }
 
-      if (recency > 7 && intentScore > 0.3) {
-        const { data: existingTask } = await supabase
-          .from("reengagement_tasks")
-          .select("id")
-          .eq("workspace_id", workspaceId)
-          .eq("user_id", user.id)
-          .eq("status", "pending")
-          .limit(1);
+      // ── Follow-up drafts. Nothing is sent from here: a person approves each one.
+      // Rule 1: within 24 hours of the customer's last message the business may
+      //         reply on the same channel.
+      // Rule 2: after that, only people who left an email AND ticked consent,
+      //         and only by email.
+      // Everyone else gets no message.
+      if (profileId && draftsLeft > 0 && intentScore > 0.3) {
+        const consent = ((existing?.metadata as Record<string, unknown> | null)?.contact_consent ?? null) as
+          | { email?: boolean }
+          | null;
+        const email = data.email || existing?.visitor_email || null;
+        const hoursSinceInbound = data.lastInboundAt
+          ? (Date.now() - new Date(data.lastInboundAt).getTime()) / 3_600_000
+          : Infinity;
 
-        if ((existingTask ?? []).length < 20) {
-          await supabase.from("reengagement_tasks").insert({
-            user_id: user.id,
-            workspace_id: workspaceId,
-            visitor_id: existing?.id || undefined,
-            task_type: "follow_up",
-            channel: data.email ? "email" : "chat",
-            suggested_message: `Hi ${data.name || "there"}, we noticed you haven't visited in a while. We'd love to help you with anything you need!`,
-          } as never);
+        let rule: "within_24h" | "consented_email" | null = null;
+        let channel = "";
+        if (hoursSinceInbound <= 24 && data.lastInboundChannel) {
+          rule = "within_24h";
+          channel = data.lastInboundChannel;
+        } else if (recency > 3 && consent?.email === true && email) {
+          const suppressed = await isEmailSuppressed(supabase, workspaceId, email);
+          if (!suppressed) {
+            rule = "consented_email";
+            channel = "email";
+          }
+        }
+
+        if (rule) {
+          const { data: openTasks } = await supabase
+            .from("reengagement_tasks")
+            .select("id")
+            .eq("workspace_id", workspaceId)
+            .eq("visitor_id", profileId)
+            .eq("status", "pending")
+            .limit(1);
+
+          if ((openTasks ?? []).length === 0) {
+            const draft = await draftFollowUp({
+              workspaceId,
+              authHeader,
+              name: data.name,
+              rule,
+              channel,
+              messages: data.messages.slice(0, 5),
+              catalogText,
+              stage: aiClassification,
+            });
+            if (draft) {
+              await supabase.from("reengagement_tasks").insert({
+                user_id: user.id,
+                workspace_id: workspaceId,
+                visitor_id: profileId,
+                task_type: rule === "within_24h" ? "reply_within_24h" : "consented_follow_up",
+                channel,
+                status: "pending",
+                suggested_message: draft,
+                scheduled_at: rule === "within_24h" && data.lastInboundAt
+                  ? new Date(new Date(data.lastInboundAt).getTime() + 23 * 3_600_000).toISOString()
+                  : null,
+                metadata: {
+                  rule,
+                  requires_approval: true,
+                  ai_generated: true,
+                  last_inbound_at: data.lastInboundAt,
+                  window_closes_at: rule === "within_24h" && data.lastInboundAt
+                    ? new Date(new Date(data.lastInboundAt).getTime() + 24 * 3_600_000).toISOString()
+                    : null,
+                },
+              } as never);
+              draftsLeft--;
+              drafted++;
+            }
+          }
         }
       }
 
       scored++;
     }
 
-    return jsonResponse(req, { scored, total: visitorMap.size, workspace_id: workspaceId });
+    return jsonResponse(req, { scored, drafted, total: visitorMap.size, workspace_id: workspaceId });
   } catch (e) {
     console.error("score-visitors error:", e);
     if (e instanceof Error && e.message.startsWith("ai-router ")) {
