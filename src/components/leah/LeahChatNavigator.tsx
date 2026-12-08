@@ -137,7 +137,6 @@ export function LeahGenerationTimer({ startedAt }: { startedAt: number }) {
   return <div className="flex items-center gap-2 text-sm" role="status" aria-live="polite">
     <span className="relative flex h-7 items-center gap-1.5 overflow-hidden rounded-full px-3 font-medium text-white shadow" style={{ background: LEAH_GRADIENT }}>
       <Timer className="h-3.5 w-3.5 animate-pulse" />
-      LEAH po gjeneron
       <span className="tabular-nums">{seconds.toFixed(1)} s</span>
     </span>
   </div>;
