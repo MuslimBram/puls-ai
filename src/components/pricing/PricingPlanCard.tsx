@@ -22,6 +22,8 @@ import {
 } from "./pricing-utils";
 import { PayPalCheckoutButton } from "@/components/PayPalCheckoutButton";
 import { ManualPaymentFlow } from "@/components/ManualPaymentFlow";
+import { useTranslation } from "react-i18next";
+import { isSqLang, variantLabel } from "@/lib/pricingSq";
 
 interface PricingPlanCardProps {
   annual: boolean;
@@ -49,14 +51,18 @@ export const PricingPlanCard = ({
 }: PricingPlanCardProps) => {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"manual" | "paypal">("manual");
+  const { i18n } = useTranslation();
+  const lang = i18n.resolvedLanguage ?? i18n.language;
+  const sq = isSqLang(lang);
+  const L = (sqText: string, enText: string) => (sq ? sqText : enText);
   const intent = getPlanChangeIntent(currentPlanKey, plan.key, planOrder);
   const isCurrentSelection = currentPlanKey === plan.key && currentPackageType === packageType;
   const isSamePlanDifferentTerm = currentPlanKey === plan.key && !isCurrentSelection;
   const actionLabel = isCurrentSelection
-    ? "Current term"
+    ? L("Kohëzgjatja aktuale", "Current term")
     : isSamePlanDifferentTerm
-      ? "Select term"
-      : getPlanActionLabel(intent, plan.cta);
+      ? L("Zgjidh kohëzgjatjen", "Select term")
+      : getPlanActionLabel(intent, plan.cta, sq);
 
   const { fromALL } = useDisplayCurrency();
   const ratio = (v: number) => (plan.monthlyPrice ? v / plan.monthlyPrice : 0);
@@ -69,9 +75,10 @@ export const PricingPlanCard = ({
   const displayPrice = getDiscountedMonthlyPrice(plan.monthlyPrice, packageType);
   const totalPrice = getPackageTotalPrice(plan.monthlyPrice, packageType);
   const savings = getPackageSavings(plan.monthlyPrice, packageType);
-  const commitmentLabel = formatCommitmentLabel(packageType);
-  const packageBadge = formatPackageBadge(packageType);
-  const badgeText = plan.badgeLabel || (plan.highlighted ? "Recommended" : null);
+  const commitmentLabel = variantLabel(packageType, formatCommitmentLabel(packageType), lang);
+  const enPackageBadge = formatPackageBadge(packageType);
+  const packageBadge = enPackageBadge && sq ? enPackageBadge.replace("Save", "Kurse") : enPackageBadge;
+  const badgeText = plan.badgeLabel || (plan.highlighted ? L("E rekomanduar", "Recommended") : null);
 
   const handleSelect = () => {
     if (plan.key === "enterprise" || continueToPayment) {
@@ -110,21 +117,25 @@ export const PricingPlanCard = ({
           <div className="space-y-2">
             {plan.key === "enterprise" ? (
               <div className="space-y-1">
-                <p className="text-4xl font-semibold tracking-tight text-foreground">Custom</p>
-                <p className="text-sm text-muted-foreground">Tailored pricing, onboarding, and rollout</p>
+                <p className="text-4xl font-semibold tracking-tight text-foreground">{L("Me porosi", "Custom")}</p>
+                <p className="text-sm text-muted-foreground">{L("Çmim, nisje dhe vënie në punë sipas nevojave tuaja", "Tailored pricing, onboarding, and rollout")}</p>
               </div>
             ) : (
               <>
                 <div className="flex items-end gap-2">
                   <span className="text-4xl font-semibold tracking-tight text-foreground">{formatALL(displayPrice)}</span>
-                  <span className="pb-1 text-sm text-muted-foreground">/mo</span>
+                  <span className="pb-1 text-sm text-muted-foreground">{L("/muaj", "/mo")}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">{commitmentLabel}</Badge>
                   {packageBadge ? <Badge variant="secondary">{packageBadge}</Badge> : null}
                 </div>
-                <p className="text-xs text-muted-foreground">7-day trial, then {formatALL(totalPrice)} total billed for {commitmentLabel.toLowerCase()}</p>
-                {savings > 0 ? <p className="text-xs font-medium text-primary">You save {formatALL(savings)} on this term</p> : null}
+                <p className="text-xs text-muted-foreground">
+                  {sq
+                    ? `7 ditë provë, pastaj ${formatALL(totalPrice)} gjithsej për paketën ${commitmentLabel.toLowerCase()}`
+                    : `7-day trial, then ${formatALL(totalPrice)} total billed for ${commitmentLabel.toLowerCase()}`}
+                </p>
+                {savings > 0 ? <p className="text-xs font-medium text-primary">{sq ? `Kurseni ${formatALL(savings)} me këtë kohëzgjatje` : `You save ${formatALL(savings)} on this term`}</p> : null}
               </>
             )}
           </div>
@@ -132,16 +143,16 @@ export const PricingPlanCard = ({
 
         <CardContent className="flex flex-1 flex-col gap-5">
           <div className="grid gap-2 text-sm text-foreground/90">
-            <div className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-primary" /><span>{formatLimitValue(plan.limits.channels, "channels")}</span></div>
-            <div className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-primary" /><span>{formatLimitValue(plan.limits.aiRepliesPerDay, "AI replies / day")}</span></div>
-            <div className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-primary" /><span>{formatLimitValue(plan.limits.teamMembers, "team members")}</span></div>
-            <div className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-primary" /><span>{formatLimitValue(plan.limits.imagesPerMonth, "images / day")}</span></div>
-            <div className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-primary" /><span>{plan.limits.videoMaxSeconds === -1 ? "Unlimited video / day" : `${Math.floor(plan.limits.videoMaxSeconds / 60)}min video / day`}</span></div>
+            <div className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-primary" /><span>{formatLimitValue(plan.limits.channels, L("kanale", "channels"), sq)}</span></div>
+            <div className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-primary" /><span>{formatLimitValue(plan.limits.aiRepliesPerDay, L("përgjigje AI / ditë", "AI replies / day"), sq)}</span></div>
+            <div className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-primary" /><span>{formatLimitValue(plan.limits.teamMembers, L("anëtarë ekipi", "team members"), sq)}</span></div>
+            <div className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-primary" /><span>{formatLimitValue(plan.limits.imagesPerMonth, L("imazhe / ditë", "images / day"), sq)}</span></div>
+            <div className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-primary" /><span>{plan.limits.videoMaxSeconds === -1 ? L("Video pa kufi / ditë", "Unlimited video / day") : `${Math.floor(plan.limits.videoMaxSeconds / 60)}${L(" min video / ditë", "min video / day")}`}</span></div>
           </div>
 
           <div className="rounded-xl border border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground">
-            <p><span className="font-medium text-foreground">Support:</span> {plan.support}</p>
-            <p className="mt-1">Daily quotas reset every 24h · no accumulation</p>
+            <p><span className="font-medium text-foreground">{L("Mbështetja:", "Support:")}</span> {plan.support}</p>
+            <p className="mt-1">{L("Kufijtë ditorë rinisen çdo 24 orë · nuk mblidhen", "Daily quotas reset every 24h · no accumulation")}</p>
           </div>
 
           <Button
@@ -165,20 +176,20 @@ export const PricingPlanCard = ({
             aria-describedby="payment-dialog-description"
           >
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-primary" />Choose payment method</DialogTitle>
+              <DialogTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-primary" />{L("Zgjidh mënyrën e pagesës", "Choose payment method")}</DialogTitle>
               <DialogDescription id="payment-dialog-description">
-                {plan.name} · {commitmentLabel} · {formatALL(totalPrice)} total after the 7-day trial.
+                {plan.name} · {commitmentLabel} · {formatALL(totalPrice)} {L("gjithsej pas 7 ditëve provë.", "total after the 7-day trial.")}
               </DialogDescription>
             </DialogHeader>
 
             <div className="grid gap-2 sm:grid-cols-2">
               <button type="button" onClick={() => setPaymentMethod("manual")} className={cn("rounded-xl border p-4 text-left transition-colors", paymentMethod === "manual" ? "border-primary bg-primary/5" : "border-border hover:border-primary/40")}>
-                <div className="flex items-center gap-2 font-medium"><Landmark className="h-4 w-4 text-primary" />Bank / Payoneer</div>
-                <p className="mt-1 text-xs text-muted-foreground">Choose an available bank transfer or Payoneer method for your currency.</p>
+                <div className="flex items-center gap-2 font-medium"><Landmark className="h-4 w-4 text-primary" />{L("Bankë / Payoneer", "Bank / Payoneer")}</div>
+                <p className="mt-1 text-xs text-muted-foreground">{L("Zgjidh një transfertë bankare ose Payoneer të disponueshme për monedhën tënde.", "Choose an available bank transfer or Payoneer method for your currency.")}</p>
               </button>
               <button type="button" onClick={() => setPaymentMethod("paypal")} className={cn("rounded-xl border p-4 text-left transition-colors", paymentMethod === "paypal" ? "border-primary bg-primary/5" : "border-border hover:border-primary/40")}>
                 <div className="flex items-center gap-2 font-medium"><CreditCard className="h-4 w-4 text-primary" />PayPal</div>
-                <p className="mt-1 text-xs text-muted-foreground">Continue through the existing PayPal checkout.</p>
+                <p className="mt-1 text-xs text-muted-foreground">{L("Vazhdo me pagesën me PayPal.", "Continue through the existing PayPal checkout.")}</p>
               </button>
             </div>
 
@@ -194,7 +205,10 @@ export const PricingPlanCard = ({
             ) : (
               <div className="space-y-3">
                 <div className="rounded-xl border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-                  PayPal checkout uses the currently configured PayPal settlement currency. No payment is started until you click the button below.
+                  {L(
+                    "Pagesa me PayPal përdor monedhën e konfiguruar në PayPal. Asnjë pagesë nuk nis derisa të klikoni butonin më poshtë.",
+                    "PayPal checkout uses the currently configured PayPal settlement currency. No payment is started until you click the button below.",
+                  )}
                 </div>
                 <PayPalCheckoutButton
                   amount={totalPrice}
@@ -202,7 +216,7 @@ export const PricingPlanCard = ({
                   paymentType="one_time"
                   planKey={plan.key}
                   description={`Pulse AI - ${plan.name} (${commitmentLabel})`}
-                  label="Continue with PayPal"
+                  label={L("Vazhdo me PayPal", "Continue with PayPal")}
                   className="w-full"
                 />
               </div>

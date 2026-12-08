@@ -19,13 +19,17 @@ import { useConversionTracking } from "@/hooks/useConversionTracking";
 import { getPackageVariant } from "@/lib/packagePricing";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/components/ui/sonner";
-import { Building2, Heart, Loader2, Mail, ShieldCheck, Sparkles } from "lucide-react";
+import { Building2, Heart, Loader2, Mail } from "lucide-react";
 import { getPlanChangeIntent } from "@/components/pricing/pricing-utils";
 import type { PackageVariant, PlanKey } from "@/types/monetization";
 import { Seo } from "@/components/Seo";
+import { isSqLang, variantLabel } from "@/lib/pricingSq";
 
 const Pricing = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.resolvedLanguage ?? i18n.language;
+  const sq = isSqLang(lang);
+  const L = (sqText: string, enText: string) => (sq ? sqText : enText);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [enterpriseOpen, setEnterpriseOpen] = useState(false);
@@ -57,11 +61,11 @@ const Pricing = () => {
     if (!checkout) return;
 
     if (checkout === "success") {
-      toast.success("Checkout completed successfully.");
+      toast.success(L("Pagesa u krye me sukses.", "Checkout completed successfully."));
       track("trial_to_paid", { plan: searchParams.get("plan") });
       refetchStripe();
     } else if (checkout === "canceled") {
-      toast.info("Checkout was canceled.");
+      toast.info(L("Pagesa u anulua.", "Checkout was canceled."));
     }
 
     const params = new URLSearchParams(searchParams);
@@ -75,10 +79,12 @@ const Pricing = () => {
   const heroStats = useMemo(
     () => [
       `${plans.length} ${t("pricingPage.planCount").toLowerCase()}`,
-      `${comparisonSections.length} comparison sections`,
-      `7-day trial + ${selectedVariant.label.toLowerCase()} term`,
+      sq ? `${comparisonSections.length} seksione krahasimi` : `${comparisonSections.length} comparison sections`,
+      sq
+        ? `7 ditë provë + paketë ${variantLabel(selectedVariant.type, selectedVariant.label, lang).toLowerCase()}`
+        : `7-day trial + ${selectedVariant.label.toLowerCase()} term`,
     ],
-    [comparisonSections.length, plans.length, selectedVariant.label, t],
+    [comparisonSections.length, plans.length, selectedVariant.label, selectedVariant.type, sq, lang, t],
   );
 
   const openBillingPortal = async () => {
@@ -132,7 +138,7 @@ const Pricing = () => {
       }
       throw new Error("PayPal checkout URL missing");
     } catch (error: any) {
-      toast.error(error.message || "Failed to start donation checkout");
+      toast.error(error.message || L("Dhurimi nuk nisi dot.", "Failed to start donation checkout"));
     } finally {
       setLoadingPlan(null);
     }
@@ -140,7 +146,7 @@ const Pricing = () => {
 
   const handleEnterpriseSubmit = async () => {
     if (!contactForm.email.trim()) {
-      toast.error("Email is required.");
+      toast.error(L("Email-i është i detyrueshëm.", "Email is required."));
       return;
     }
 
@@ -163,7 +169,6 @@ const Pricing = () => {
         <section className="overflow-hidden rounded-[2rem] border border-border/60 bg-gradient-to-br from-background via-muted/20 to-primary/10">
           <div className="grid gap-8 px-6 py-10 md:px-10 lg:grid-cols-[1.2fr_0.8fr] lg:items-end lg:gap-12 lg:py-14">
             <div className="space-y-6">
-              <Badge variant="secondary" className="w-fit gap-1"><Sparkles className="h-3 w-3" />Monetization Phase 3</Badge>
               <div className="space-y-4">
                 <h1 className="max-w-3xl text-4xl font-semibold tracking-tight text-foreground md:text-5xl">
                   {t("pricingPage.hero.title")}
@@ -185,8 +190,8 @@ const Pricing = () => {
             <Card className="border-border/60 bg-card/85 shadow-xl backdrop-blur-sm">
               <CardContent className="space-y-5 p-6">
                 <div className="space-y-2">
-                  <p className="text-sm font-medium text-foreground">Commitment term</p>
-                  <p className="text-xs text-muted-foreground">Longer terms unlock 5%, 10%, and 20% savings while keeping the same plan entitlements.</p>
+                  <p className="text-sm font-medium text-foreground">{L("Kohëzgjatja e paketës", "Commitment term")}</p>
+                  <p className="text-xs text-muted-foreground">{L("Paketat më të gjata kursejnë 5%, 10% dhe 20%, me të njëjtat përfitime të planit.", "Longer terms unlock 5%, 10%, and 20% savings while keeping the same plan entitlements.")}</p>
                 </div>
 
                 <PricingDurationSelector value={packageType} onChange={setPackageType} />
@@ -196,16 +201,16 @@ const Pricing = () => {
 
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="rounded-2xl border border-border/50 bg-muted/20 p-4">
-                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Current tier</p>
+                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">{L("Plani aktual", "Current tier")}</p>
                     <p className="mt-2 text-lg font-semibold text-foreground">{plansByKey[currentPlanKey]?.name ?? currentPlanKey}</p>
                   </div>
                   <div className="rounded-2xl border border-border/50 bg-muted/20 p-4">
-                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Current term</p>
-                    <p className="mt-2 text-lg font-semibold text-foreground">{getPackageVariant(currentPackageType).label}</p>
+                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">{L("Kohëzgjatja aktuale", "Current term")}</p>
+                    <p className="mt-2 text-lg font-semibold text-foreground">{variantLabel(currentPackageType, getPackageVariant(currentPackageType).label, lang)}</p>
                   </div>
                   <div className="rounded-2xl border border-border/50 bg-muted/20 p-4">
-                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Status</p>
-                    <p className="mt-2 text-lg font-semibold text-foreground">{stripeData?.status_label ?? stripeData?.status ?? "none"}</p>
+                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">{L("Gjendja", "Status")}</p>
+                    <p className="mt-2 text-lg font-semibold text-foreground">{stripeData?.status_label ?? stripeData?.status ?? L("asnjë", "none")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -245,30 +250,30 @@ const Pricing = () => {
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-foreground">
                   <Building2 className="h-5 w-5 text-primary" />
-                  <h2 className="text-xl font-semibold">Enterprise pipeline</h2>
+                  <h2 className="text-xl font-semibold">{L("Kërkesat Enterprise", "Enterprise pipeline")}</h2>
                 </div>
                 <p className="text-sm leading-6 text-muted-foreground">
-                  Enterprise requests persist to the backend, notify admins, and surface inside the admin dashboard for follow-up.
+                  {L("Kërkesat Enterprise ruhen, njoftojnë administratorët dhe shfaqen në panelin e administrimit për t'u ndjekur.", "Enterprise requests persist to the backend, notify admins, and surface inside the admin dashboard for follow-up.")}
                 </p>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="rounded-2xl border border-border/50 p-4">
-                  <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Persistence</p>
-                  <p className="mt-2 text-sm font-medium text-foreground">Stored in enterprise leads</p>
+                  <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">{L("Ruajtja", "Persistence")}</p>
+                  <p className="mt-2 text-sm font-medium text-foreground">{L("Ruhen te kërkesat Enterprise", "Stored in enterprise leads")}</p>
                 </div>
                 <div className="rounded-2xl border border-border/50 p-4">
-                  <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Visibility</p>
-                  <p className="mt-2 text-sm font-medium text-foreground">Admin panel + notifications</p>
+                  <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">{L("Dukshmëria", "Visibility")}</p>
+                  <p className="mt-2 text-sm font-medium text-foreground">{L("Paneli i administrimit + njoftime", "Admin panel + notifications")}</p>
                 </div>
                 <div className="rounded-2xl border border-border/50 p-4">
-                  <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Follow-up</p>
-                  <p className="mt-2 text-sm font-medium text-foreground">Audit log created automatically</p>
+                  <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">{L("Ndjekja", "Follow-up")}</p>
+                  <p className="mt-2 text-sm font-medium text-foreground">{L("Regjistri i veprimeve krijohet vetvetiu", "Audit log created automatically")}</p>
                 </div>
               </div>
 
               <Button className="w-full sm:w-fit" onClick={() => setEnterpriseOpen(true)}>
-                <Mail className="mr-2 h-4 w-4" /> Contact enterprise sales
+                <Mail className="mr-2 h-4 w-4" /> {L("Kontakto shitjet Enterprise", "Contact enterprise sales")}
               </Button>
             </CardContent>
           </Card>
@@ -278,10 +283,10 @@ const Pricing = () => {
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-foreground">
                   <Heart className="h-5 w-5 text-primary" />
-                  <h2 className="text-xl font-semibold">Support the product</h2>
+                  <h2 className="text-xl font-semibold">{L("Mbështet produktin", "Support the product")}</h2>
                 </div>
                 <p className="text-sm leading-6 text-muted-foreground">
-                  Optional one-time or recurring support checkout stays available without affecting plan entitlements.
+                  {L("Mbështetja e njëhershme ose e përsëritur është opsionale dhe nuk ndikon në përfitimet e planit.", "Optional one-time or recurring support checkout stays available without affecting plan entitlements.")}
                 </p>
               </div>
 
@@ -294,7 +299,10 @@ const Pricing = () => {
                     onClick={() => handleDonation(donation.plan_key as "donation_once" | "donation_monthly")}
                   >
                     {loadingPlan === donation.plan_key ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Heart className="mr-2 h-4 w-4" />}
-                    {donation.donation_label || donation.plan_label} (${Number(donation.monthly_price)})
+                    {sq && (donation.donation_label || donation.plan_label) === "Support"
+                      ? "Mbështet"
+                      : donation.donation_label || donation.plan_label}
+                    {Number(donation.monthly_price) > 0 ? ` ($${Number(donation.monthly_price)})` : ""}
                   </Button>
                 ))}
               </div>
@@ -305,7 +313,7 @@ const Pricing = () => {
                   currency="EUR"
                   paymentType="donation"
                   description="Pulse AI One-time Support"
-                  label="Donate 500 ALL via PayPal"
+                  label={L("Dhuro 500 ALL me PayPal", "Donate 500 ALL via PayPal")}
                   variant="outline"
                 />
                 <PayPalCheckoutButton
@@ -313,47 +321,40 @@ const Pricing = () => {
                   currency="EUR"
                   paymentType="donation"
                   description="Pulse AI Monthly Support"
-                  label="Donate 1,000 ALL via PayPal"
+                  label={L("Dhuro 1,000 ALL me PayPal", "Donate 1,000 ALL via PayPal")}
                   variant="outline"
                 />
               </div>
 
-              <div className="rounded-2xl border border-border/50 bg-background/70 p-4 text-sm text-muted-foreground">
-                Donation flows use their own checkout path and do not modify the active plan badge or subscription logic.
-              </div>
             </CardContent>
           </Card>
         </section>
 
-        <div className="flex items-center gap-2 rounded-2xl border border-border/60 bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
-          <ShieldCheck className="h-4 w-4 text-primary" />
-          Pricing QA covers trial countdowns, package terms, subscription sync refresh, downgrade handling, and media quota visibility.
-        </div>
       </div>
 
       <Dialog open={enterpriseOpen} onOpenChange={setEnterpriseOpen}>
         <DialogContent aria-describedby="enterprise-dialog-desc">
           <DialogHeader>
-            <DialogTitle>Enterprise sales request</DialogTitle>
-            <p id="enterprise-dialog-desc" className="text-sm text-muted-foreground">Fill in your details and we'll get back to you about enterprise pricing.</p>
+            <DialogTitle>{L("Kërkesë për shitjet Enterprise", "Enterprise sales request")}</DialogTitle>
+            <p id="enterprise-dialog-desc" className="text-sm text-muted-foreground">{L("Plotësoni të dhënat dhe do t'ju kontaktojmë për çmimin Enterprise.", "Fill in your details and we'll get back to you about enterprise pricing.")}</p>
           </DialogHeader>
 
           <div className="grid gap-3">
-            <Input placeholder="Your name" value={contactForm.name} onChange={(e) => setContactForm((prev) => ({ ...prev, name: e.target.value }))} />
-            <Input placeholder="Work email" type="email" value={contactForm.email} onChange={(e) => setContactForm((prev) => ({ ...prev, email: e.target.value }))} />
-            <Input placeholder="Company" value={contactForm.companyName} onChange={(e) => setContactForm((prev) => ({ ...prev, companyName: e.target.value }))} />
+            <Input placeholder={L("Emri juaj", "Your name")} value={contactForm.name} onChange={(e) => setContactForm((prev) => ({ ...prev, name: e.target.value }))} />
+            <Input placeholder={L("Email-i i punës", "Work email")} type="email" value={contactForm.email} onChange={(e) => setContactForm((prev) => ({ ...prev, email: e.target.value }))} />
+            <Input placeholder={L("Kompania", "Company")} value={contactForm.companyName} onChange={(e) => setContactForm((prev) => ({ ...prev, companyName: e.target.value }))} />
             <div className="grid gap-3 sm:grid-cols-2">
-              <Input placeholder="Phone" value={contactForm.phone} onChange={(e) => setContactForm((prev) => ({ ...prev, phone: e.target.value }))} />
-              <Input placeholder="Team size" value={contactForm.teamSize} onChange={(e) => setContactForm((prev) => ({ ...prev, teamSize: e.target.value }))} />
+              <Input placeholder={L("Telefoni", "Phone")} value={contactForm.phone} onChange={(e) => setContactForm((prev) => ({ ...prev, phone: e.target.value }))} />
+              <Input placeholder={L("Madhësia e ekipit", "Team size")} value={contactForm.teamSize} onChange={(e) => setContactForm((prev) => ({ ...prev, teamSize: e.target.value }))} />
             </div>
-            <Textarea placeholder="Tell us about rollout, seats, compliance, or support needs" rows={5} value={contactForm.message} onChange={(e) => setContactForm((prev) => ({ ...prev, message: e.target.value }))} />
+            <Textarea placeholder={L("Na tregoni për nisjen, numrin e përdoruesve, rregulloret ose nevojat për mbështetje", "Tell us about rollout, seats, compliance, or support needs")} rows={5} value={contactForm.message} onChange={(e) => setContactForm((prev) => ({ ...prev, message: e.target.value }))} />
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEnterpriseOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setEnterpriseOpen(false)}>{L("Anulo", "Cancel")}</Button>
             <Button onClick={handleEnterpriseSubmit} disabled={enterpriseLead.isPending || isLoading}>
               {enterpriseLead.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Send request
+              {L("Dërgo kërkesën", "Send request")}
             </Button>
           </DialogFooter>
         </DialogContent>

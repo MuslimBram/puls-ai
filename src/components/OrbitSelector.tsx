@@ -149,7 +149,7 @@ export function LiveDigitalClock({ className }: { className?: string }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const id = window.setInterval(() => setNow(new Date()), 1000); return () => window.clearInterval(id); }, []);
   return <time className={cn("font-mono text-xl font-bold tracking-wider text-primary sm:text-2xl", className)}
-    dateTime={now.toISOString()} aria-label={`Local time ${now.toLocaleTimeString()}`}>
+    dateTime={now.toISOString()} aria-label={now.toLocaleTimeString()}>
     {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
   </time>;
 }

@@ -195,6 +195,7 @@ export const useMonetizationCatalog = () => {
       ...p,
       description: trPricing(p.description, lang),
       cta: trPricing(p.cta, lang),
+      support: trPricing(p.support, lang),
       badgeLabel: p.badgeLabel ? trPricing(p.badgeLabel, lang) : p.badgeLabel,
     }));
     const plansByKey = Object.fromEntries(plans.map((p) => [p.key, p])) as Record<PlanKey, MonetizationPlanRecord>;

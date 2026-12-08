@@ -22,6 +22,7 @@ export default function Contact() {
       <PublicPageContainer>
         <PublicSection className="pt-10">
           <PublicSectionHeader
+            as="h1"
             eyebrow={t("nav.company.contact")}
             title={t("homepage.leadForm.title")}
             description={t("homepage.leadForm.subtitle")}
@@ -53,8 +54,8 @@ export default function Contact() {
                 <PublicLeadForm
                   source="contact"
                   showPlanSelect={false}
-                  title={t("homepage.leadForm.title")}
-                  subtitle={t("homepage.leadForm.subtitle")}
+                  title=""
+                  subtitle=""
                 />
               </CardContent>
             </Card>
