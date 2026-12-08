@@ -28,13 +28,13 @@ const MAX_REPLY_TOKENS = 400;
 const MAX_INBOUND_CHARS = 4000;
 const DEFAULT_DRAIN_LIMIT = 5;
 
-const SUPPORTED_CHANNELS = new Set(["whatsapp", "telegram", "email", "website_chat"]);
+const SUPPORTED_CHANNELS = new Set(["whatsapp", "telegram", "email", "website_chat", "facebook"]);
 
-// ── AI consent (WhatsApp, Telegram) ─────────────────────────────────────────
+// ── AI consent (WhatsApp, Telegram, Messenger) ──────────────────────────────
 // The first AI reply to a contact carries the question below with Po/Jo
 // buttons. The answer is stored per channel in contact_consent. "STOP" opts
 // out at any time; "Po"/"Jo" count only as the answer to that question.
-const CONSENT_CHANNELS = new Set(["whatsapp", "telegram"]);
+const CONSENT_CHANNELS = new Set(["whatsapp", "telegram", "facebook"]);
 const CONSENT_QUESTION = "T'ju ndihmojnë, AI?";
 
 type ConsentAnswer = "yes" | "no" | "stop";
@@ -140,6 +140,14 @@ function resolveRecipient(msg: InboxMessage): { ok: true; to: string } | { ok: f
     const waId = typeof meta.wa_id === "string" ? meta.wa_id.trim() : "";
     const to = waId || identifier;
     if (!to) return { ok: false, reason: "whatsapp_recipient_missing" };
+    return { ok: true, to };
+  }
+
+  if (msg.channel_type === "facebook") {
+    // Messenger: the page-scoped id (PSID) of the sender, stored by meta-webhook.
+    const psid = typeof meta.sender_id === "string" ? meta.sender_id.trim() : "";
+    const to = psid || identifier;
+    if (!to) return { ok: false, reason: "messenger_recipient_missing" };
     return { ok: true, to };
   }
 
@@ -355,6 +363,7 @@ async function dispatchOutbound(
     whatsapp: "send-whatsapp",
     telegram: "send-telegram",
     email: "send-email",
+    facebook: "send-meta-message",
   };
   const fn = target[msg.channel_type];
   if (!fn) return { ok: false, error: "channel_type_unsupported" };
@@ -386,6 +395,17 @@ async function dispatchOutbound(
     if (askConsent) {
       sendBody.consent_question = true;
       sendBody.reply_keyboard = [["Po", "Jo"]];
+    }
+  } else if (msg.channel_type === "facebook") {
+    sendBody.channel = "facebook";
+    sendBody.recipient_id = to;
+    sendBody.message = askConsent ? `${replyText}\n\n${CONSENT_QUESTION}` : replyText;
+    if (askConsent) {
+      sendBody.consent_question = true;
+      sendBody.quick_replies = [
+        { content_type: "text", title: "Po", payload: "PULSE_AI_CONSENT_YES" },
+        { content_type: "text", title: "Jo", payload: "PULSE_AI_CONSENT_NO" },
+      ];
     }
   } else {
     sendBody.to = to;
