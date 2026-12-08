@@ -26,6 +26,7 @@ import { SafeRender } from "@/components/SafeRender";
 import { RoleDashboardWidgets } from "@/components/RoleDashboardWidgets";
 import { IndustryPackWidgets } from "@/components/dashboard/IndustryPackWidgets";
 import { AdsSpendWidget } from "@/components/dashboard/AdsSpendWidget";
+import { ActivityFeedCard, DealsSnapshotCard, MoreToolsCard, PendingActionsCard, PipelineSnapshotCard, QuickActions, RecentConversationsCard } from "@/components/dashboard/DashboardOperations";
 import { WithdrawalRequestPanel } from "@/components/WithdrawalRequestPanel";
 import { TrialExpiredGate } from "@/components/TrialExpiredGate";
 import { GuidedTour } from "@/components/GuidedTour";
@@ -318,6 +319,8 @@ const Dashboard = () => {
           </>
         )}
 
+        <QuickActions />
+
         <SafeRender label="Growth Assistant">
           <GrowthAssistant />
         </SafeRender>
@@ -352,7 +355,7 @@ const Dashboard = () => {
               </div>
               <div>
                 <p className="text-2xl font-bold text-foreground">{unreadCount}</p>
-                <p className="text-xs text-muted-foreground">Unread</p>
+                <p className="text-xs text-muted-foreground">{tr("Unread")}</p>
               </div>
             </CardContent>
           </Card>
@@ -367,6 +370,24 @@ const Dashboard = () => {
               </div>
             </CardContent>
           </Card>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <SafeRender label="Pending Actions">
+            <PendingActionsCard />
+          </SafeRender>
+          <SafeRender label="Recent Conversations">
+            <RecentConversationsCard />
+          </SafeRender>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <SafeRender label="Pipeline">
+            <PipelineSnapshotCard />
+          </SafeRender>
+          <SafeRender label="Deals">
+            <DealsSnapshotCard />
+          </SafeRender>
         </div>
 
         {/* Plan Status + Health + Growth Progress */}
@@ -408,7 +429,7 @@ const Dashboard = () => {
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
               <Zap className="h-5 w-5 text-primary" />
-              Plan Usage — {plan?.name ?? "Loading..."}
+              {tr("Plan Usage")} — {plan?.name ?? tr("Loading...")}
             </CardTitle>
             <CardDescription>
               {tr("Your current usage against plan limits.")}
@@ -449,9 +470,19 @@ const Dashboard = () => {
                         <span className="text-sm font-medium text-foreground">{ch.channel_name}</span>
                         <Badge variant="secondary" className="text-xs">{ch.channel_type}</Badge>
                       </div>
-                      <Badge variant={ch.is_enabled ? "default" : "secondary"}>
-                        {ch.is_enabled ? tr("Active") : tr("Disabled")}
-                      </Badge>
+                      {!ch.is_enabled ? (
+                        <Badge variant="secondary">{tr("Disabled")}</Badge>
+                      ) : (ch as any).reconnect_required || (ch as any).connection_status === "disconnected" || (ch as any).connection_status === "error" ? (
+                        <Link to="/connections" title={(ch as any).last_error ?? undefined}>
+                          <Badge variant="destructive">{tr("Needs reconnecting")}</Badge>
+                        </Link>
+                      ) : (ch as any).last_error ? (
+                        <Badge variant="outline" className="border-yellow-500/50 text-yellow-700" title={(ch as any).last_error}>
+                          {tr("Active, with errors")}
+                        </Badge>
+                      ) : (
+                        <Badge variant="default">{tr("Active")}</Badge>
+                      )}
                     </div>
                   ))
                 )}
@@ -495,6 +526,15 @@ const Dashboard = () => {
                 )}
               </CardContent>
             </Card>
+          </SafeRender>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-[1fr_2fr]">
+          <SafeRender label="Activity">
+            <ActivityFeedCard />
+          </SafeRender>
+          <SafeRender label="More Tools">
+            <MoreToolsCard />
           </SafeRender>
         </div>
       </div>

@@ -52,6 +52,7 @@ const SAFE_CHANNEL_COLUMNS = [
   "is_enabled",
   "connection_status",
   "last_error",
+  "reconnect_required",
   "created_at",
   "updated_at",
 ].join(",");

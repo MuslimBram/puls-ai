@@ -56,6 +56,13 @@ const FloatingAIBotPanel = () => {
         : `live-demo-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   }
 
+  // Dashboard-i dhe faqet e tjera e hapin këtë dritare me openAiHelp().
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener("pulse:open-ai-help", onOpen);
+    return () => window.removeEventListener("pulse:open-ai-help", onOpen);
+  }, []);
+
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { trNow } from "@/lib/uiSq";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -84,13 +85,13 @@ export const GuidedTour = () => {
             <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <StepIcon className="h-6 w-6" />
             </div>
-            <Button aria-label="Close" variant="ghost" size="icon" onClick={dismiss} className="h-8 w-8">
+            <Button aria-label={trNow("Close")} variant="ghost" size="icon" onClick={dismiss} className="h-8 w-8">
               <X className="h-4 w-4" />
             </Button>
           </div>
 
-          <h3 className="text-lg font-bold text-foreground mb-2">{step.title}</h3>
-          <p className="text-sm text-muted-foreground mb-6">{step.desc}</p>
+          <h3 className="text-lg font-bold text-foreground mb-2">{trNow(step.title)}</h3>
+          <p className="text-sm text-muted-foreground mb-6">{trNow(step.desc)}</p>
 
           {/* Progress dots */}
           <div className="flex items-center gap-1.5 mb-4">
@@ -106,7 +107,7 @@ export const GuidedTour = () => {
 
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={goToStep} className="flex-1">
-              Go there
+              {trNow("Go there")}
             </Button>
             <Button size="sm" onClick={next} className="flex-1">
               {currentStep < STEPS.length - 1 ? "Next" : "Finish"}
@@ -118,7 +119,7 @@ export const GuidedTour = () => {
             onClick={dismiss}
             className="mt-3 w-full text-center text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
-            Skip tour
+            {trNow("Skip tour")}
           </button>
         </CardContent>
       </Card>
