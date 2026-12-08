@@ -21,6 +21,7 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.5
 import { requireCronAuth } from "../_shared/cron-auth.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
 import { callAIRouterDetailed } from "../_shared/ai-router-helper.ts";
+import { createLead, findLeadByContact } from "../_shared/leads.ts";
 
 const MAX_HISTORY_MESSAGES = 10;
 const MAX_REPLY_TOKENS = 400;
@@ -28,6 +29,23 @@ const MAX_INBOUND_CHARS = 4000;
 const DEFAULT_DRAIN_LIMIT = 5;
 
 const SUPPORTED_CHANNELS = new Set(["whatsapp", "telegram", "email", "website_chat"]);
+
+// ── AI consent (WhatsApp, Telegram) ─────────────────────────────────────────
+// The first AI reply to a contact carries the question below with Po/Jo
+// buttons. The answer is stored per channel in contact_consent. "STOP" opts
+// out at any time; "Po"/"Jo" count only as the answer to that question.
+const CONSENT_CHANNELS = new Set(["whatsapp", "telegram"]);
+const CONSENT_QUESTION = "T'ju ndihmojnë, AI?";
+
+type ConsentAnswer = "yes" | "no" | "stop";
+
+function consentAnswer(text: string): ConsentAnswer | null {
+  const t = text.trim().toLowerCase().replace(/[.!]+$/, "");
+  if (t === "po") return "yes";
+  if (t === "jo") return "no";
+  if (t === "stop") return "stop";
+  return null;
+}
 
 type Job = {
   id: string;
@@ -302,6 +320,7 @@ async function dispatchOutbound(
   msg: InboxMessage,
   to: string,
   replyText: string,
+  askConsent = false,
 ): Promise<SendResult> {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const internalSecret = Deno.env.get("INTERNAL_WEBHOOK_SECRET") ?? "";
@@ -353,10 +372,21 @@ async function dispatchOutbound(
 
   if (msg.channel_type === "whatsapp") {
     sendBody.to = to;
-    sendBody.message = replyText;
+    sendBody.message = askConsent ? `${replyText}\n\n${CONSENT_QUESTION}` : replyText;
+    if (askConsent) {
+      sendBody.consent_question = true;
+      sendBody.buttons = [
+        { id: "PULSE_AI_CONSENT_YES", title: "Po" },
+        { id: "PULSE_AI_CONSENT_NO", title: "Jo" },
+      ];
+    }
   } else if (msg.channel_type === "telegram") {
     sendBody.chat_id = to;
-    sendBody.message = replyText;
+    sendBody.message = askConsent ? `${replyText}\n\n${CONSENT_QUESTION}` : replyText;
+    if (askConsent) {
+      sendBody.consent_question = true;
+      sendBody.reply_keyboard = [["Po", "Jo"]];
+    }
   } else {
     sendBody.to = to;
     sendBody.body = replyText;
@@ -401,6 +431,117 @@ async function dispatchOutbound(
     providerMessageId: payload.message_id ? String(payload.message_id) : null,
     outboundInboxMessageId: payload.inbox_message_id ? String(payload.inbox_message_id) : null,
   };
+}
+
+// ── Consent gate ────────────────────────────────────────────────────────────
+type ConsentGate =
+  | { kind: "recorded"; reason: string }
+  | { kind: "declined" }
+  | { kind: "ask" }
+  | { kind: "proceed" }
+  | { kind: "error"; error: string };
+
+async function lastOutboundAskedConsent(sb: SupabaseClient, threadId: string): Promise<boolean> {
+  const { data } = await sb
+    .from("inbox_messages")
+    .select("metadata")
+    .eq("thread_id", threadId)
+    .eq("direction", "outbound")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const meta = ((data as { metadata?: Record<string, unknown> } | null)?.metadata ?? {}) as Record<string, unknown>;
+  return meta.consent_question === true;
+}
+
+async function threadWasAsked(sb: SupabaseClient, threadId: string): Promise<boolean> {
+  const { data } = await sb
+    .from("inbox_messages")
+    .select("id")
+    .eq("thread_id", threadId)
+    .eq("direction", "outbound")
+    .eq("metadata->>consent_question", "true")
+    .limit(1);
+  return (data ?? []).length > 0;
+}
+
+async function consentGate(sb: SupabaseClient, job: Job, inbound: InboxMessage, text: string): Promise<ConsentGate> {
+  const contact = String(inbound.sender_identifier ?? "").trim();
+  if (!contact || !job.thread_id) return { kind: "proceed" };
+  const channel = inbound.channel_type;
+
+  let leadId: string | null;
+  try {
+    leadId = await findLeadByContact(sb, job.workspace_id, contact);
+  } catch {
+    return { kind: "error", error: "consent_lead_lookup_failed" };
+  }
+
+  let current: { consented: boolean; is_suppressed: boolean | null } | null = null;
+  if (leadId) {
+    const { data, error } = await sb
+      .from("contact_consent")
+      .select("consented, is_suppressed")
+      .eq("workspace_id", job.workspace_id)
+      .eq("lead_id", leadId)
+      .eq("channel", channel)
+      .maybeSingle();
+    if (error) return { kind: "error", error: `consent_lookup_failed: ${error.code ?? "unknown"}` };
+    current = data as typeof current;
+  }
+
+  const answer = consentAnswer(text);
+  const isAnswer = answer === "stop" || (answer !== null && await lastOutboundAskedConsent(sb, job.thread_id));
+
+  if (isAnswer && answer) {
+    if (!leadId) {
+      if (!job.user_id) return { kind: "recorded", reason: "consent_not_stored_no_user" };
+      const created = await createLead(sb, {
+        user_id: job.user_id,
+        workspace_id: job.workspace_id,
+        message_content: text,
+        source_name: String(inbound.sender_name ?? contact),
+        source_type: channel,
+        channel_type: channel,
+        contact_identifier: contact,
+        thread_id: job.thread_id,
+        inbox_message_id: inbound.id,
+      });
+      if (!created.leadId) return { kind: "recorded", reason: `consent_not_stored_lead_${created.status}` };
+      leadId = created.leadId;
+    }
+
+    const now = new Date().toISOString();
+    const row: Record<string, unknown> = {
+      workspace_id: job.workspace_id,
+      lead_id: leadId,
+      channel,
+      consent_method: `${channel}_reply`,
+      updated_at: now,
+    };
+    if (answer === "yes") {
+      Object.assign(row, { consented: true, consent_date: now, opt_out_date: null, opt_out_reason: null });
+    } else if (answer === "no") {
+      Object.assign(row, { consented: false, opt_out_date: now, opt_out_reason: "ai_declined" });
+    } else {
+      Object.assign(row, {
+        consented: false,
+        opt_out_date: now,
+        opt_out_reason: "user_stop",
+        is_suppressed: true,
+        suppressed_at: now,
+        suppression_reason: "user_stop",
+      });
+    }
+    const { error } = await sb.from("contact_consent").upsert(row as never, { onConflict: "workspace_id,lead_id,channel" });
+    if (error) return { kind: "error", error: `consent_upsert_failed: ${error.code ?? "unknown"}` };
+    return { kind: "recorded", reason: `ai_consent_${answer}` };
+  }
+
+  if (current?.is_suppressed === true || current?.consented === false) return { kind: "declined" };
+  if (current?.consented === true) return { kind: "proceed" };
+  if (await threadWasAsked(sb, job.thread_id)) return { kind: "proceed" };
+  return { kind: "ask" };
 }
 
 // ── One job ─────────────────────────────────────────────────────────────────
@@ -464,6 +605,24 @@ async function processJob(sb: SupabaseClient, job: Job): Promise<string> {
     return "skipped";
   }
 
+  let askConsent = false;
+  if (CONSENT_CHANNELS.has(inbound.channel_type)) {
+    const gate = await consentGate(sb, job, inbound, text);
+    if (gate.kind === "error") {
+      await completeJob(sb, job, { kind: "retry", error: gate.error });
+      return "retry";
+    }
+    if (gate.kind === "recorded") {
+      await completeJob(sb, job, { kind: "skipped", reason: gate.reason });
+      return "skipped";
+    }
+    if (gate.kind === "declined") {
+      await completeJob(sb, job, { kind: "skipped", reason: "ai_consent_declined" });
+      return "skipped";
+    }
+    askConsent = gate.kind === "ask";
+  }
+
   const { system, messages } = await buildPrompt(sb, job, inbound);
 
   let reply;
@@ -490,7 +649,7 @@ async function processJob(sb: SupabaseClient, job: Job): Promise<string> {
     return "retry";
   }
 
-  const sent = await dispatchOutbound(sb, job, inbound, recipient.to, replyText);
+  const sent = await dispatchOutbound(sb, job, inbound, recipient.to, replyText, askConsent);
   if (!sent.ok) {
     await completeJob(sb, job, { kind: "retry", error: sent.error, usageRequestId: reply.requestId });
     return "retry";
