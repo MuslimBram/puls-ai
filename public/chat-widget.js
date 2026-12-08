@@ -38,6 +38,10 @@
   // Smaller button for pages with their own corner elements (min 40 for touch).
   const size = Math.max(40, px("data-size", 56));
   const consentTextMobile = text("data-consent-text-mobile", consentText);
+  // Optional second, smaller line under the short phone text (e.g. what "Yes" means).
+  const consentNoteMobile = text("data-consent-note-mobile", "");
+  // Phones: left edge of the consent row, so it can sit beside a site's own left-hand button.
+  const consentLeftMobile = Math.max(0, px("data-consent-left-mobile", 12));
   const rawDecline = (script.getAttribute("data-decline-color") || "").trim();
   const declineColor = /^#[0-9a-f]{6}$/i.test(rawDecline) ? rawDecline : "";
   const CONSENT_KEY = "pulse_ai_consent";
@@ -121,11 +125,12 @@
     .pulse-consent .short { display: none; }
     @media (max-width: 520px) {
       /* Phones: one small line next to the chat button. */
-      .pulse-consent { top: auto; left: 12px; right: ${size + 20}px; width: auto; bottom: calc(${bottomMobile}px + env(safe-area-inset-bottom, 0px)); min-height: ${size}px; padding: 6px 8px; border-radius: 12px; display: flex; align-items: center; gap: 6px; font-size: 11px; line-height: 1.3; }
+      .pulse-consent { top: auto; left: ${consentLeftMobile}px; right: ${size + 20}px; width: auto; bottom: calc(${bottomMobile}px + env(safe-area-inset-bottom, 0px)); min-height: ${size}px; padding: 5px 6px; border-radius: 12px; display: flex; align-items: center; gap: 5px; font-size: 11px; line-height: 1.3; }
       .pulse-consent .long { display: none; }
-      .pulse-consent .short { display: block; flex: 1; min-width: 0; }
+      .pulse-consent .short { display: block; flex: 1; min-width: 0; font-size: 10px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .pulse-consent .short small { display: block; font-size: 9px; font-weight: 400; color: #6b7280; }
       .pulse-consent-actions { margin-top: 0; gap: 4px; flex-shrink: 0; }
-      .pulse-consent button { padding: 5px 9px; border-radius: 8px; }
+      .pulse-consent button { padding: 4px 6px; border-radius: 7px; font-size: 10px; }
       /* The open chat fills the phone screen; the card waits until it closes. */
       :host([data-open="true"]) .pulse-consent { display: none; }
     }
@@ -237,6 +242,11 @@
     const bannerShort = document.createElement("div");
     bannerShort.className = "short";
     bannerShort.textContent = consentTextMobile;
+    if (consentNoteMobile) {
+      const note = document.createElement("small");
+      note.textContent = consentNoteMobile;
+      bannerShort.appendChild(note);
+    }
     const actions = document.createElement("div");
     actions.className = "pulse-consent-actions";
     const no = document.createElement("button");
