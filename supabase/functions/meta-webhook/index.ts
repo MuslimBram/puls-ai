@@ -342,10 +342,12 @@ async function ensureLead(
     mapping: WorkspaceMapping;
     platform: "instagram" | "facebook";
     senderId: string;
+    content: string;
   },
 ): Promise<void> {
   // leads has no unique key on (workspace_id, contact_identifier), so an upsert
   // with that conflict target always failed. Look up first, insert only if new.
+  // message_content and source_name are NOT NULL on leads.
   if (!params.mapping.user_id) return;
   const { data: existing, error: lookupError } = await sb.from("leads")
     .select("id")
@@ -362,6 +364,8 @@ async function ensureLead(
     channel_type:       params.platform,
     contact_identifier: params.senderId,
     source_type:        params.platform,
+    source_name:        params.platform === "instagram" ? "Instagram" : "Facebook",
+    message_content:    params.content,
     status:             "new",
   });
   if (error) throw error;
@@ -473,6 +477,13 @@ async function processMetaMessage(
   // Both the winning claim and a duplicate retry execute the same idempotent
   // repair path so inbox, lead, and canonical state converge after retries.
   if (claim === "duplicate") {
+    // A retry after a failed first attempt must still create the lead.
+    await ensureLead(sb, {
+      mapping: params.mapping,
+      platform: params.platform,
+      senderId,
+      content,
+    });
     if (params.platform === "instagram") {
       const igDupResult = await tryCanonicalInsert(sb, { ...canonicalParams, provider: "meta_ig" });
       if (igDupResult.status === "error") return "error";
@@ -502,6 +513,7 @@ async function processMetaMessage(
     mapping: params.mapping,
     platform: params.platform,
     senderId,
+    content,
   });
 
   let canonicalId: string | undefined;
@@ -652,7 +664,13 @@ serve(async (req) => {
       headers: { ...getCors(req), "Content-Type": "application/json" },
     });
   } catch (error) {
-    console.error("[META-WEBHOOK] processing failed", error instanceof Error ? error.message : "unknown");
+    // Supabase returns plain error objects ({ code, message }), not Error instances.
+    const detail = error instanceof Error
+      ? error.message
+      : (error && typeof error === "object")
+        ? `${(error as { code?: string }).code ?? "no_code"}: ${(error as { message?: string }).message ?? "no_message"}`
+        : String(error);
+    console.error("[META-WEBHOOK] processing failed", detail);
     return new Response(JSON.stringify({ error: "meta_processing_failed" }), {
       status: 500,
       headers: { "Content-Type": "application/json" },
