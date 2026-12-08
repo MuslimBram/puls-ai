@@ -9,7 +9,7 @@ export default function AffiliateTerms() {
     ? [
         { id: "programs", title: "1. Programet e referimit dhe partneritetit" },
         { id: "commission", title: "2. Rregullat e komisionit të partnerit" },
-        { id: "rate", title: "3. Norma e komisionit" },
+        { id: "rate", title: "3. Përqindjet e komisionit" },
         { id: "payouts", title: "4. Konfirmimi dhe pagesat" },
         { id: "conduct", title: "5. Sjellja dhe praktikat e ndaluara" },
         { id: "termination", title: "6. Përfundimi" },
@@ -17,7 +17,7 @@ export default function AffiliateTerms() {
     : [
         { id: "programs", title: "1. Referral and partner programs" },
         { id: "commission", title: "2. Partner commission rules" },
-        { id: "rate", title: "3. Commission rate" },
+        { id: "rate", title: "3. Commission rates" },
         { id: "payouts", title: "4. Confirmation and payouts" },
         { id: "conduct", title: "5. Conduct and prohibited practices" },
         { id: "termination", title: "6. Termination" },
@@ -30,8 +30,8 @@ export default function AffiliateTerms() {
         ? "Si ndahen referimet e zakonshme të biznesit nga komisionet e partnerëve dhe cilat rregulla zbatohen për pagesën e parë."
         : "How ordinary business referrals differ from partner commissions and which rules apply to first-payment commissions."}
       description={isSq
-        ? "Kushtet e Pulse AI për referimet dhe partnerët: programet e ndara, komisioni vetëm mbi pagesën e parë dhe norma e konfiguruar për llogarinë aktive të partnerit."
-        : "Pulse AI referral and partner terms: separate programs, first-payment-only commissions, and the rate configured for the active partner account."}
+        ? "Kushtet e Pulse AI për referimet dhe partnerët: programet e ndara, 15% referim mbi pagesën e parë dhe 20% menaxhim mbi çdo faturë të paguar."
+        : "Pulse AI referral and partner terms: separate programs, 15% referral on the first payment and 20% management on every paid invoice."}
       path="/affiliate-terms"
       sections={sections}
     >
@@ -45,14 +45,14 @@ export default function AffiliateTerms() {
         <ul className="list-disc pl-5 space-y-1.5">
           {(isSq
             ? [
-                "Komisioni i partnerit gjenerohet vetëm mbi pagesën e parë të suksesshme të workspace-it të referuar.",
-                "Rinovimet, upgrade-et dhe pagesat e përsëritura nuk gjenerojnë komision të ri në rrjedhën standarde të partnerit.",
+                "Komisioni i referimit gjenerohet vetëm mbi pagesën e parë të suksesshme të workspace-it të referuar.",
+                "Rinovimet, upgrade-et dhe pagesat e përsëritura nuk gjenerojnë komision të ri referimi. Komisioni i menaxhimit zbatohet më vete, si më poshtë.",
                 "Partneri duhet të ketë llogari aktive dhe referimi duhet të jetë i atribuar te partneri përkatës.",
                 "Çdo komision regjistrohet vetëm një herë për kombinimin partner + workspace për pagesën e parë.",
               ]
             : [
-                "Partner commission is generated only on the first successful payment of the referred workspace.",
-                "Renewals, upgrades, and recurring payments do not generate a new commission in the standard partner flow.",
+                "Referral commission is generated only on the first successful payment of the referred workspace.",
+                "Renewals, upgrades, and recurring payments do not generate a new referral commission. The management commission applies separately, as described below.",
                 "The partner must have an active account and the referral must be attributed to that partner.",
                 "A first-payment commission is recorded only once for each partner + workspace combination.",
               ]).map((item) => <li key={item}>{item}</li>)}
@@ -60,11 +60,21 @@ export default function AffiliateTerms() {
       </Section>
 
       <Section id="rate" title={sections[2].title}>
-        <InfoCard title={isSq ? "Normë e konfiguruar, jo përqindje publike fikse" : "Configured rate, not a fixed public percentage"}>
-          <p>{isSq
-            ? "Norma e komisionit merret nga llogaria aktive e partnerit dhe mund të ndryshojë sipas marrëveshjes ose konfigurimit të partnerit. Ky dokument nuk premton një përqindje fikse ose komision për gjithë kohëzgjatjen e abonimit."
-            : "The commission rate is taken from the active partner account and may vary by partner agreement or configuration. This document does not promise a fixed percentage or lifetime recurring commission."}</p>
-        </InfoCard>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <InfoCard title={isSq ? "Referimi: 15%" : "Referral: 15%"} tone="positive">
+            {isSq
+              ? "Kush sjell një biznes përmes lidhjes së vet të referimit përfiton 15% të pagesës së parë të suksesshme të atij biznesi."
+              : "Whoever brings a business through their own referral link earns 15% of that business's first successful payment."}
+          </InfoCard>
+          <InfoCard title={isSq ? "Menaxhimi: 20%" : "Management: 20%"} tone="positive">
+            {isSq
+              ? "Adminët e Pulse AI dhe menaxherët që menaxhojnë një biznes përfitojnë 20% të çdo fature të paguar, për sa kohë janë të caktuar si menaxherë të tij."
+              : "Pulse AI admins and managers who manage a business earn 20% of every paid invoice for as long as they are assigned as its manager."}
+          </InfoCard>
+        </div>
+        <p>{isSq
+          ? "Komisioni zbritet nga pagesa e biznesit dhe i kalon përfituesit; pjesa tjetër i mbetet Pulse AI. Biznesi nuk paguan asgjë shtesë: ai përfiton vetëm zbritjet e paketave, 5% për 3 muaj, 10% për 6 muaj dhe 20% për 12 muaj."
+          : "The commission is taken from the business's payment and goes to the beneficiary; the rest stays with Pulse AI. The business pays nothing extra: it receives only the package discounts of 5% for 3 months, 10% for 6 months and 20% for 12 months."}</p>
       </Section>
 
       <Section id="payouts" title={sections[3].title}>
