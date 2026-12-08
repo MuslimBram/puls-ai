@@ -7,6 +7,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
+import { findOrCreateLead, type LeadOutcome } from "../_shared/leads.ts";
 import { verifyMetaSignature } from "../_shared/webhook-signatures.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
 import { decryptIfNeeded } from "../_shared/token-utils.ts";
@@ -272,34 +273,41 @@ async function ensureInboxMessage(
 
 async function ensureLead(
   sb: ReturnType<typeof createClient>,
-  params: { workspaceId: string; userId: string; senderId: string; content: string },
-): Promise<string> {
-  // leads has no unique key on (workspace_id, contact_identifier), so an upsert
-  // with that conflict target always failed. Look up first, insert only if new.
-  // user_id, message_content and source_name are NOT NULL on leads.
-  const { data: existing, error: lookupError } = await sb.from("leads")
-    .select("id")
-    .eq("workspace_id", params.workspaceId)
-    .eq("contact_identifier", params.senderId)
-    .limit(1)
-    .maybeSingle();
-  if (lookupError) throw new Error(`WHATSAPP_LEAD_LOOKUP_FAILED: ${lookupError.code ?? ""} ${lookupError.message ?? ""}`);
-  if (existing?.id) return existing.id;
-
-  const { data: lead, error } = await sb.from("leads").insert({
-    user_id: params.userId,
-    workspace_id: params.workspaceId,
+  params: {
+    channel: ChannelRow & { user_id: string; workspace_id: string };
+    senderId: string;
+    senderName: string;
+    content: string;
+    messageTimestamp: string;
+    threadId: string;
+    inboxMessageId: string;
+  },
+): Promise<LeadOutcome> {
+  // FAZA 3: find-or-create on (workspace_id, contact_identifier), against the real
+  // columns of `leads`. The former upsert named an ON CONFLICT target that has no
+  // unique index behind it and omitted three NOT NULL columns, so it threw
+  // WHATSAPP_LEAD_PERSIST_FAILED on every message. A plan refusal (Faza 2
+  // trigger) is a result, not an exception: the thread and the inbox row are
+  // already persisted and Meta receives its 200.
+  const lead = await findOrCreateLead(sb, {
+    user_id: params.channel.user_id,
+    workspace_id: params.channel.workspace_id,
+    message_content: params.content,
+    source_name: params.senderName,
+    source_type: "whatsapp",
     channel_type: "whatsapp",
     contact_identifier: params.senderId,
-    source_type: "whatsapp",
-    source_name: "WhatsApp",
-    message_content: params.content,
     status: "new",
-  }).select("id").single();
-  if (error || !lead?.id) {
-    throw new Error(`WHATSAPP_LEAD_PERSIST_FAILED: ${error?.code ?? ""} ${error?.message ?? ""}`);
+    message_date: params.messageTimestamp,
+    thread_id: params.threadId,
+    inbox_message_id: params.inboxMessageId,
+  });
+  if (lead.status === "refused") {
+    console.warn("[WA] lead refused by plan limit", { workspace_id: params.channel.workspace_id });
+  } else if (lead.status === "failed") {
+    console.error("[WA] lead creation failed", { workspace_id: params.channel.workspace_id, code: lead.code });
   }
-  return lead.id;
+  return lead;
 }
 
 serve(async (req) => {
@@ -515,8 +523,14 @@ serve(async (req) => {
           }
 
           // Duplicate provider retries execute the same idempotent repair path.
+          let threadId = "";
+          let inboxMessageId = "";
+          const timestampSeconds = Number(msg.timestamp);
+          const messageTimestamp = Number.isFinite(timestampSeconds) && timestampSeconds > 0
+            ? new Date(timestampSeconds * 1000).toISOString()
+            : new Date().toISOString();
           try {
-            const { data: threadId, error: threadError } = await sb.rpc("upsert_conversation_thread", {
+            const { data: upsertedThreadId, error: threadError } = await sb.rpc("upsert_conversation_thread", {
               _user_id: channel.user_id,
               _workspace_id: channel.workspace_id,
               _channel_type: "whatsapp",
@@ -525,14 +539,10 @@ serve(async (req) => {
               _message_preview: normalized.content,
               _direction: "inbound",
             });
-            if (threadError || !threadId) throw new Error("WHATSAPP_THREAD_PERSIST_FAILED");
+            if (threadError || !upsertedThreadId) throw new Error("WHATSAPP_THREAD_PERSIST_FAILED");
+            threadId = String(upsertedThreadId);
 
-            const timestampSeconds = Number(msg.timestamp);
-            const messageTimestamp = Number.isFinite(timestampSeconds) && timestampSeconds > 0
-              ? new Date(timestampSeconds * 1000).toISOString()
-              : new Date().toISOString();
-
-            await ensureInboxMessage(sb, {
+            inboxMessageId = await ensureInboxMessage(sb, {
               channel,
               waId,
               senderId,
@@ -551,14 +561,18 @@ serve(async (req) => {
             throw inboxErr;
           }
 
-          const leadId = await ensureLead(sb, {
-            workspaceId: channel.workspace_id,
-            userId: channel.user_id,
+          const lead = await ensureLead(sb, {
+            channel,
             senderId,
+            senderName,
             content: normalized.content,
+            messageTimestamp,
+            threadId,
+            inboxMessageId,
           });
+          const leadId = lead.leadId;
 
-          fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/customer-brain`, {
+          if (leadId) fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/customer-brain`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -577,7 +591,12 @@ serve(async (req) => {
 
           if (msg.type === "interactive" && msg.interactive?.type === "button_reply") {
             const button = msg.interactive.button_reply;
-            if (typeof button?.id === "string" && button.id.startsWith("OPT_OUT")) {
+            if (typeof button?.id === "string" && button.id.startsWith("OPT_OUT") && !leadId) {
+              // A first-ever message that is an opt-out while the plan is at its
+              // lead limit: there is no lead row to attach the consent to. The
+              // message itself is stored; the signal is logged, not lost silently.
+              console.warn("[WA] opt-out received without a lead row", { workspace_id: channel.workspace_id });
+            } else if (typeof button?.id === "string" && button.id.startsWith("OPT_OUT")) {
               const { error: consentError } = await sb.from("contact_consent").upsert({
                 workspace_id: channel.workspace_id,
                 lead_id: leadId,
