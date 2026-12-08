@@ -27,7 +27,7 @@ const MAX_TOTAL_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 const MAX_ATTACHMENTS = 10;
 const encoder = new TextEncoder();
 
-type WorkspaceMapping = { workspace_id: string; channel_id: string };
+type WorkspaceMapping = { workspace_id: string; channel_id: string; user_id: string | null };
 type MetaAttachment = { index: number; url: string; fallbackMime: string };
 type DownloadedMetaAttachment = MetaAttachment & { bytes: Uint8Array; sha256: string; mimeType: string };
 
@@ -128,7 +128,7 @@ async function resolveWorkspaceFromPage(
 ): Promise<WorkspaceMapping | null | "AMBIGUOUS"> {
   const { data: channels, error } = await sb
     .from("channels")
-    .select("id, workspace_id, settings")
+    .select("id, workspace_id, user_id, settings")
     .in("channel_type", platform === "instagram" ? ["instagram"] : ["facebook", "messenger"])
     .eq("is_enabled", true);
   if (error) throw error;
@@ -140,7 +140,11 @@ async function resolveWorkspaceFromPage(
     const storedPageId = settings.page_id ?? settings.facebook_page_id ?? null;
     const storedAccountId = settings.instagram_account_id ?? settings.ig_account_id ?? null;
     if (storedPageId === pageId || storedAccountId === pageId) {
-      matches.push({ workspace_id: channel.workspace_id, channel_id: channel.id });
+      matches.push({
+        workspace_id: channel.workspace_id,
+        channel_id: channel.id,
+        user_id: (channel as { user_id?: string | null }).user_id ?? null,
+      });
     }
   }
 
@@ -160,7 +164,7 @@ async function ensureCanonicalEvent(
     content: string;
     timestamp?: number;
   },
-): Promise<{ status: "inserted" | "duplicate" | "error"; id?: string }> {
+): Promise<{ status: "inserted" | "duplicate" | "skipped" | "error"; id?: string }> {
   const canonicalEvent = buildCanonicalEngagementEvent({
     workspace_id:       params.workspaceId,
     channel_id:         params.channelId,
@@ -196,6 +200,12 @@ async function ensureCanonicalEvent(
   }).select("id").single();
 
   if (!insertError && inserted?.id) return { status: "inserted", id: inserted.id };
+  // social_engagement_events is optional analytics. Where the table is not
+  // installed, the message itself is already stored, so ingestion continues.
+  if (insertError?.code === "PGRST205" || insertError?.code === "42P01") {
+    console.warn("[META-WEBHOOK] social_engagement_events not installed; canonical event skipped");
+    return { status: "skipped" };
+  }
   if (insertError?.code === "23505") {
     const { data: existing, error: existErr } = await sb
       .from("social_engagement_events")
@@ -222,9 +232,13 @@ async function ensureInboxMessage(
     attachment?: { mime_type: string } | null;
   },
 ): Promise<{ id?: string | null }> {
+  // inbox_messages.user_id is NOT NULL: a channel without an owner cannot store messages.
+  if (!params.mapping.user_id) throw new Error("META_CHANNEL_HAS_NO_OWNER");
+
   if (params.platform === "instagram") {
     const { data: inserted, error: insertError } = await sb.from("inbox_messages").insert({
       workspace_id:        params.mapping.workspace_id,
+      user_id:             params.mapping.user_id,
       channel_id:          params.mapping.channel_id,
       channel_type:        "instagram",
       source_name:         "Instagram",
@@ -264,8 +278,25 @@ async function ensureInboxMessage(
     return { id: inserted?.id };
   }
 
+  // Messenger rows carry the channel owner and a conversation thread, like
+  // WhatsApp and Telegram, so the AI reply and its consent question can follow
+  // the conversation.
+  const { data: thread, error: threadError } = await sb.rpc("upsert_conversation_thread", {
+    _user_id: params.mapping.user_id,
+    _workspace_id: params.mapping.workspace_id,
+    _channel_type: "facebook",
+    _contact_identifier: params.senderId,
+    _contact_name: params.senderId,
+    _message_preview: params.content,
+    _direction: "inbound",
+  });
+  if (threadError || !thread) throw new Error("META_THREAD_PERSISTENCE_FAILED");
+  const threadId = String(thread);
+
   const { data: inserted, error: insertError } = await sb.from("inbox_messages").insert({
     workspace_id:        params.mapping.workspace_id,
+    user_id:             params.mapping.user_id,
+    thread_id:           threadId,
     channel_id:          params.mapping.channel_id,
     channel_type:        "facebook",
     source_name:         "Facebook Messenger",
@@ -313,25 +344,26 @@ async function ensureLead(
     senderId: string;
   },
 ): Promise<void> {
-  if (params.platform === "instagram") {
-    const { error } = await sb.from("leads").upsert({
-      workspace_id:       params.mapping.workspace_id,
-      channel_type:       "instagram",
-      contact_identifier: params.senderId,
-      source_type:        "instagram",
-      status:             "new",
-    }, { onConflict: "workspace_id,contact_identifier" });
-    if (error) throw error;
-    return;
-  }
+  // leads has no unique key on (workspace_id, contact_identifier), so an upsert
+  // with that conflict target always failed. Look up first, insert only if new.
+  if (!params.mapping.user_id) return;
+  const { data: existing, error: lookupError } = await sb.from("leads")
+    .select("id")
+    .eq("workspace_id", params.mapping.workspace_id)
+    .eq("contact_identifier", params.senderId)
+    .limit(1)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+  if (existing) return;
 
-  const { error } = await sb.from("leads").upsert({
+  const { error } = await sb.from("leads").insert({
+    user_id:            params.mapping.user_id,
     workspace_id:       params.mapping.workspace_id,
-    channel_type:       "facebook",
+    channel_type:       params.platform,
     contact_identifier: params.senderId,
-    source_type:        "facebook",
+    source_type:        params.platform,
     status:             "new",
-  }, { onConflict: "workspace_id,contact_identifier" });
+  });
   if (error) throw error;
 }
 
@@ -503,6 +535,7 @@ async function processMetaMessage(
   }
 
   if (canonicalId) {
+    // canonicalId exists only when social_engagement_events is installed.
     const interestResult = await processInterestFromEngagementEventId(sb as any, canonicalId);
     if (interestResult.status === "error") throw new Error("META_INTEREST_MEMORY_FAILED");
   }
@@ -592,6 +625,9 @@ serve(async (req) => {
 
       for (const event of messaging) {
         if (!event?.message) continue;
+        // Echoes are the page's own outbound messages (including AI replies).
+        // Ingesting them as inbound would make the AI answer itself.
+        if (event.message.is_echo === true || String(event?.sender?.id ?? "") === String(pageId)) continue;
 
         const provider = platform === "instagram" ? "meta_ig" as const : "meta_fb" as const;
         const result = await processMetaMessage(sb, { event, mapping, platform, provider, pageId });
