@@ -682,6 +682,15 @@ export const UI_SQ: Record<string, string> = {
   "When your audience writes on this channel": "Kur audienca ju shkruan në këtë kanal",
   "When your audience writes across channels": "Kur audienca ju shkruan në të gjitha kanalet",
   "Not enough data yet to recommend a time": "Ende nuk ka mjaft të dhëna për të rekomanduar një orë",
+  "Profiles": "Profilet", "Customer profiles": "Profilet e klientëve",
+  "Channels are joined automatically only when they share the same phone or email. Join the others yourself.": "Kanalet bashkohen vetë vetëm kur kanë të njëjtin telefon ose email. Të tjerat i bashkoni ju.",
+  "Merge": "Bashko", "Separate": "Ndaj", "Select for merge": "Zgjidh për bashkim",
+  "Profiles merged": "Profilet u bashkuan", "Channel separated into its own profile": "Kanali u nda në profil më vete",
+  "Search profiles...": "Kërko profile...", "No profiles yet": "Ende nuk ka profile", "No messages": "Nuk ka mesazhe",
+  "Select a profile to see all its channels and conversations": "Zgjidhni një profil për të parë të gjitha kanalet dhe bisedat e tij",
+  "Website chat": "Chat-i i faqes",
+  "Loading...": "Duke u ngarkuar...",
+  "Phone": "Telefon",
 };
 
 export const trUi = (text: string, lang?: string) => (lang?.startsWith("sq") ? UI_SQ[text] ?? text : text);
