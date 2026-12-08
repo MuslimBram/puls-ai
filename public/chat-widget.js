@@ -42,9 +42,6 @@
   const consentNoteMobile = text("data-consent-note-mobile", "");
   // Phones: left edge of the consent row, so it can sit beside a site's own left-hand button.
   const consentLeftMobile = Math.max(0, px("data-consent-left-mobile", 12));
-  // Computers: "side" (default) puts the card at the right edge, higher up;
-  // "bottom" puts it as one small row at the bottom, beside the chat button.
-  const consentAtBottom = text("data-consent-position", "side") === "bottom";
   const rawDecline = (script.getAttribute("data-decline-color") || "").trim();
   const declineColor = /^#[0-9a-f]{6}$/i.test(rawDecline) ? rawDecline : "";
   const CONSENT_KEY = "pulse_ai_consent";
@@ -118,19 +115,17 @@
     .pulse-contact { padding: 8px 10px 0; border-top: 1px solid rgba(15,23,42,.08); background: #fff; }
     .pulse-contact .pulse-input { width: 100%; }
     .pulse-check { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; color: #475569; margin-top: 6px; }
-    /* Consent card: on the side of the screen on computers, so it never sits on
-       top of a page's own corner widgets (video players, install buttons). */
-    .pulse-consent { position: fixed; right: 20px; top: 30vh; z-index: 2147483000; width: min(340px, calc(100vw - 32px)); background: #fff; border: 1px solid rgba(15,23,42,.12); border-radius: 14px; box-shadow: 0 12px 30px rgba(0,0,0,.16); padding: 12px; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111827; font-size: 12px; line-height: 1.45; }
-    .pulse-consent-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
-    .pulse-consent button { border: 0; border-radius: 10px; padding: 7px 14px; font: inherit; font-weight: 600; cursor: pointer; }
-    .pulse-consent .yes { background: ${color}; color: #fff; }
-    .pulse-consent .no { background: ${declineColor || "#e2e8f0"}; color: ${declineColor ? "#fff" : "#111827"}; }
+    /* Consent: one small row at the bottom, beside the chat button. While the
+       chat is open it is shown only inside the chat (.pulse-consent-in). */
+    .pulse-consent { position: fixed; right: ${size + 28}px; bottom: ${bottomDesktop}px; z-index: 2147483000; width: auto; max-width: calc(100vw - ${size + 48}px); min-height: ${size}px; display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid rgba(15,23,42,.12); border-radius: 14px; box-shadow: 0 12px 30px rgba(0,0,0,.16); padding: 6px 8px 6px 12px; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111827; font-size: 12px; line-height: 1.45; }
+    :host([data-open="true"]) .pulse-consent { display: none; }
+    .pulse-consent-actions { display: flex; gap: 8px; justify-content: flex-end; flex-shrink: 0; }
+    .pulse-consent button, .pulse-consent-in button { border: 0; border-radius: 10px; padding: 5px 12px; font: inherit; font-weight: 600; cursor: pointer; }
+    .pulse-consent .yes, .pulse-consent-in .yes { background: ${color}; color: #fff; }
+    .pulse-consent .no, .pulse-consent-in .no { background: ${declineColor || "#e2e8f0"}; color: ${declineColor ? "#fff" : "#111827"}; }
     .pulse-consent .short { display: none; }
-    @media (min-width: 521px) {
-      .pulse-consent.at-bottom { top: auto; bottom: ${bottomDesktop}px; right: ${size + 28}px; width: auto; max-width: calc(100vw - ${size + 48}px); min-height: ${size}px; padding: 6px 8px 6px 12px; display: flex; align-items: center; gap: 10px; }
-      .pulse-consent.at-bottom .pulse-consent-actions { margin-top: 0; flex-shrink: 0; }
-      .pulse-consent.at-bottom button { padding: 5px 12px; }
-    }
+    .pulse-consent-in { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-top: 1px solid rgba(15,23,42,.08); background: #fff; font-size: 12px; line-height: 1.4; }
+    .pulse-consent-in .txt { flex: 1; min-width: 0; }
     @media (max-width: 520px) {
       /* Phones: one small line next to the chat button. */
       .pulse-consent { top: auto; left: ${consentLeftMobile}px; right: ${size + 20}px; width: auto; bottom: calc(${bottomMobile}px + env(safe-area-inset-bottom, 0px)); min-height: ${size}px; padding: 5px 6px; border-radius: 12px; display: flex; align-items: center; gap: 5px; font-size: 11px; line-height: 1.3; }
@@ -139,8 +134,6 @@
       .pulse-consent .short small { display: block; font-size: 9px; font-weight: 400; color: #6b7280; }
       .pulse-consent-actions { margin-top: 0; gap: 4px; flex-shrink: 0; }
       .pulse-consent button { padding: 4px 6px; border-radius: 7px; font-size: 10px; }
-      /* The open chat fills the phone screen; the card waits until it closes. */
-      :host([data-open="true"]) .pulse-consent { display: none; }
     }
     @media (max-width: 520px) {
       .pulse-wrap { right: 12px; bottom: calc(${bottomMobile}px + env(safe-area-inset-bottom, 0px)); left: 12px; }
@@ -242,7 +235,7 @@
 
   if (trackingEnabled && storage && getConsent() === null) {
     const banner = document.createElement("div");
-    banner.className = consentAtBottom ? "pulse-consent at-bottom" : "pulse-consent";
+    banner.className = "pulse-consent";
     banner.setAttribute("role", "dialog");
     const bannerText = document.createElement("div");
     bannerText.className = "long";
@@ -268,8 +261,31 @@
     actions.append(no, yes);
     banner.append(bannerText, bannerShort, actions);
     root.appendChild(banner);
-    no.addEventListener("click", () => { storage.setItem(CONSENT_KEY, "no"); banner.remove(); });
-    yes.addEventListener("click", () => { storage.setItem(CONSENT_KEY, "yes"); banner.remove(); sendPageView(); });
+
+    // The same question inside the chat, above the email field; shown while the chat is open.
+    const inside = document.createElement("div");
+    inside.className = "pulse-consent-in";
+    const insideText = document.createElement("div");
+    insideText.className = "txt";
+    insideText.textContent = consentText;
+    const insideNo = no.cloneNode(true);
+    const insideYes = yes.cloneNode(true);
+    const insideActions = document.createElement("div");
+    insideActions.className = "pulse-consent-actions";
+    insideActions.append(insideNo, insideYes);
+    inside.append(insideText, insideActions);
+    panel.insertBefore(inside, contact);
+
+    const decide = (answer) => {
+      storage.setItem(CONSENT_KEY, answer);
+      banner.remove();
+      inside.remove();
+      if (answer === "yes") sendPageView();
+    };
+    no.addEventListener("click", () => decide("no"));
+    insideNo.addEventListener("click", () => decide("no"));
+    yes.addEventListener("click", () => decide("yes"));
+    insideYes.addEventListener("click", () => decide("yes"));
   } else {
     sendPageView();
   }
