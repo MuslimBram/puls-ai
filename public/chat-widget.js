@@ -35,6 +35,11 @@
   };
   const bottomDesktop = px("data-bottom", 20);
   const bottomMobile = px("data-bottom-mobile", 12);
+  // Smaller button for pages with their own corner elements (min 40 for touch).
+  const size = Math.max(40, px("data-size", 56));
+  const consentTextMobile = text("data-consent-text-mobile", consentText);
+  const rawDecline = (script.getAttribute("data-decline-color") || "").trim();
+  const declineColor = /^#[0-9a-f]{6}$/i.test(rawDecline) ? rawDecline : "";
   const CONSENT_KEY = "pulse_ai_consent";
   const VISITOR_KEY = "pulse_ai_vk";
   const storage = (() => { try { return window.localStorage; } catch { return null; } })();
@@ -84,7 +89,7 @@
     /* The wrapper spans the screen width on phones; only its children take clicks. */
     .pulse-wrap > * { pointer-events: auto; }
     .pulse-wrap { position: fixed; right: 20px; bottom: ${bottomDesktop}px; z-index: 2147483000; pointer-events: none; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111827; }
-    .pulse-launcher { width: 56px; height: 56px; border: 0; border-radius: 999px; background: ${color}; color: white; cursor: pointer; box-shadow: 0 12px 30px rgba(0,0,0,.2); font-size: 24px; display: grid; place-items: center; margin-left: auto; }
+    .pulse-launcher { width: ${size}px; height: ${size}px; border: 0; border-radius: 999px; background: ${color}; color: white; cursor: pointer; box-shadow: 0 12px 30px rgba(0,0,0,.2); font-size: ${Math.round(size * 0.43)}px; display: grid; place-items: center; margin-left: auto; }
     .pulse-launcher:focus-visible, .pulse-close:focus-visible, .pulse-send:focus-visible, .pulse-input:focus-visible { outline: 3px solid rgba(59,130,246,.35); outline-offset: 2px; }
     .pulse-panel { width: min(360px, calc(100vw - 32px)); height: min(520px, calc(100vh - 104px)); background: #fff; border: 1px solid rgba(15,23,42,.12); border-radius: 18px; box-shadow: 0 22px 60px rgba(0,0,0,.22); overflow: hidden; margin-bottom: 12px; display: none; flex-direction: column; }
     .pulse-panel[data-open="true"] { display: flex; }
@@ -106,11 +111,24 @@
     .pulse-contact { padding: 8px 10px 0; border-top: 1px solid rgba(15,23,42,.08); background: #fff; }
     .pulse-contact .pulse-input { width: 100%; }
     .pulse-check { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; color: #475569; margin-top: 6px; }
-    .pulse-consent { width: min(360px, calc(100vw - 32px)); background: #fff; border: 1px solid rgba(15,23,42,.12); border-radius: 14px; box-shadow: 0 12px 30px rgba(0,0,0,.16); padding: 12px; margin-bottom: 10px; font-size: 12px; line-height: 1.45; }
+    /* Consent card: on the side of the screen on computers, so it never sits on
+       top of a page's own corner widgets (video players, install buttons). */
+    .pulse-consent { position: fixed; right: 20px; top: 30vh; z-index: 2147483000; width: min(340px, calc(100vw - 32px)); background: #fff; border: 1px solid rgba(15,23,42,.12); border-radius: 14px; box-shadow: 0 12px 30px rgba(0,0,0,.16); padding: 12px; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111827; font-size: 12px; line-height: 1.45; }
     .pulse-consent-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
     .pulse-consent button { border: 0; border-radius: 10px; padding: 7px 14px; font: inherit; font-weight: 600; cursor: pointer; }
     .pulse-consent .yes { background: ${color}; color: #fff; }
-    .pulse-consent .no { background: #e2e8f0; color: #111827; }
+    .pulse-consent .no { background: ${declineColor || "#e2e8f0"}; color: ${declineColor ? "#fff" : "#111827"}; }
+    .pulse-consent .short { display: none; }
+    @media (max-width: 520px) {
+      /* Phones: one small line next to the chat button. */
+      .pulse-consent { top: auto; left: 12px; right: ${size + 20}px; width: auto; bottom: calc(${bottomMobile}px + env(safe-area-inset-bottom, 0px)); min-height: ${size}px; padding: 6px 8px; border-radius: 12px; display: flex; align-items: center; gap: 6px; font-size: 11px; line-height: 1.3; }
+      .pulse-consent .long { display: none; }
+      .pulse-consent .short { display: block; flex: 1; min-width: 0; }
+      .pulse-consent-actions { margin-top: 0; gap: 4px; flex-shrink: 0; }
+      .pulse-consent button { padding: 5px 9px; border-radius: 8px; }
+      /* The open chat fills the phone screen; the card waits until it closes. */
+      :host([data-open="true"]) .pulse-consent { display: none; }
+    }
     @media (max-width: 520px) {
       .pulse-wrap { right: 12px; bottom: calc(${bottomMobile}px + env(safe-area-inset-bottom, 0px)); left: 12px; }
       .pulse-panel { width: 100%; height: min(70vh, 560px); }
@@ -214,7 +232,11 @@
     banner.className = "pulse-consent";
     banner.setAttribute("role", "dialog");
     const bannerText = document.createElement("div");
+    bannerText.className = "long";
     bannerText.textContent = consentText;
+    const bannerShort = document.createElement("div");
+    bannerShort.className = "short";
+    bannerShort.textContent = consentTextMobile;
     const actions = document.createElement("div");
     actions.className = "pulse-consent-actions";
     const no = document.createElement("button");
@@ -226,8 +248,8 @@
     yes.className = "yes";
     yes.textContent = consentYes;
     actions.append(no, yes);
-    banner.append(bannerText, actions);
-    wrap.insertBefore(banner, panel);
+    banner.append(bannerText, bannerShort, actions);
+    root.appendChild(banner);
     no.addEventListener("click", () => { storage.setItem(CONSENT_KEY, "no"); banner.remove(); });
     yes.addEventListener("click", () => { storage.setItem(CONSENT_KEY, "yes"); banner.remove(); sendPageView(); });
   } else {
@@ -240,6 +262,7 @@
   const createEventId = () => `wc:${crypto.randomUUID()}`;
   const setOpen = (open) => {
     panel.dataset.open = open ? "true" : "false";
+    host.dataset.open = open ? "true" : "false";
     launcher.setAttribute("aria-expanded", String(open));
     if (open) setTimeout(() => input.focus(), 0);
   };
