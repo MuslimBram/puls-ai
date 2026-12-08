@@ -41,10 +41,28 @@ const SQ: Record<string, string> = {
   "Keyword monitoring": "Monitorimi i fjalëve kyçe",
   "Public API access": "Qasje në API publike",
   "Competitor reports": "Raporte për konkurrentët",
+  // niveli i mbështetjes
+  "Standard": "Standarde",
+  "Extended": "E zgjeruar",
+  "Priority": "Me përparësi",
 };
 
 export function trPricing(text: string | null | undefined, lang: string | undefined): string {
   if (!text) return text ?? "";
   if (!lang?.startsWith("sq")) return text;
   return SQ[text] ?? text;
+}
+
+export const isSqLang = (lang: string | null | undefined) => Boolean(lang?.startsWith("sq"));
+
+/** Emri i kohëzgjatjes së paketës (monthly, 3-month, 6-month, yearly). */
+const VARIANT_SQ: Record<string, string> = {
+  monthly: "Mujore",
+  "3-month": "3 muaj",
+  "6-month": "6 muaj",
+  yearly: "Vjetore",
+};
+
+export function variantLabel(type: string, enLabel: string, lang: string | undefined): string {
+  return isSqLang(lang) ? (VARIANT_SQ[type] ?? enLabel) : enLabel;
 }

@@ -50,8 +50,27 @@ export const SECURITY_CLAIM = {
 
   /**
    * Short badge label. Use for trust badges, footers, header bars.
+   * There is no external security review, so the badge uses the headline.
    */
-  badgeLabel: "Security Reviewed",
+  badgeLabel: "Built for Business Security",
+
+  /**
+   * Public tooltip text. The internal verification status in `disclaimer`
+   * is for the team, not for visitors.
+   */
+  publicNote: "Pulse AI does not currently hold SOC 2, ISO 27001, GDPR, or HIPAA certifications.",
+} as const;
+
+/** Albanian wording of the same public claims. */
+export const SECURITY_CLAIM_SQ = {
+  badgeLabel: "Ndërtuar për sigurinë e biznesit",
+  publicNote: "Pulse AI aktualisht nuk ka certifikime SOC 2, ISO 27001, GDPR apo HIPAA.",
+  points: [
+    "Qasje sipas roleve (RBAC)",
+    "Të dhëna të enkriptuara gjatë transmetimit (TLS)",
+    "Siguri e sesionit me skadim automatik",
+    "Qasja në të dhëna e kufizuar sipas workspace-it në nivelin e aplikacionit",
+  ],
 } as const;
 
 export type SecurityClaimKeys = keyof typeof SECURITY_CLAIM;

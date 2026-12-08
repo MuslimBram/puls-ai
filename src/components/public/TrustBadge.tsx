@@ -6,18 +6,28 @@
  */
 
 import { ShieldCheck } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { SECURITY_CLAIM } from "@/lib/publicSecurityClaim";
+import { SECURITY_CLAIM, SECURITY_CLAIM_SQ } from "@/lib/publicSecurityClaim";
 import { cn } from "@/lib/utils";
+
+function useSecurityCopy() {
+  const { i18n } = useTranslation();
+  const sq = (i18n.resolvedLanguage ?? i18n.language ?? "").startsWith("sq");
+  return sq
+    ? SECURITY_CLAIM_SQ
+    : { badgeLabel: SECURITY_CLAIM.badgeLabel, publicNote: SECURITY_CLAIM.publicNote, points: SECURITY_CLAIM.points };
+}
 
 interface TrustBadgeProps {
   className?: string;
-  /** Show full tooltip with disclaimer */
+  /** Show the public note in a tooltip */
   showTooltip?: boolean;
 }
 
 export function TrustBadge({ className, showTooltip = true }: TrustBadgeProps) {
+  const copy = useSecurityCopy();
   const badge = (
     <Badge
       variant="secondary"
@@ -28,7 +38,7 @@ export function TrustBadge({ className, showTooltip = true }: TrustBadgeProps) {
       )}
     >
       <ShieldCheck className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-      {SECURITY_CLAIM.badgeLabel}
+      {copy.badgeLabel}
     </Badge>
   );
 
@@ -41,7 +51,7 @@ export function TrustBadge({ className, showTooltip = true }: TrustBadgeProps) {
         side="bottom"
         className="max-w-xs text-xs leading-relaxed"
       >
-        {SECURITY_CLAIM.disclaimer}
+        {copy.publicNote}
       </TooltipContent>
     </Tooltip>
   );
@@ -51,12 +61,13 @@ export function TrustBadge({ className, showTooltip = true }: TrustBadgeProps) {
  * TrustBadgeRow — a horizontal row of trust indicators for hero / pricing sections.
  */
 export function TrustBadgeRow({ className }: { className?: string }) {
+  const copy = useSecurityCopy();
   return (
     <div
       className={cn("flex flex-wrap items-center gap-2", className)}
-      aria-label="Trust indicators"
+      aria-label={copy === SECURITY_CLAIM_SQ ? "Treguesit e besueshmërisë" : "Trust indicators"}
     >
-      {SECURITY_CLAIM.points.slice(0, 3).map((point) => (
+      {copy.points.slice(0, 3).map((point) => (
         <Badge
           key={point}
           variant="secondary"

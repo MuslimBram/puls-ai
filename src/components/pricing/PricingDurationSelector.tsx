@@ -3,6 +3,8 @@ import { CalendarCheck2, CalendarClock, CalendarDays, CalendarRange } from "luci
 import { OrbitSelector, LiveDigitalClock, type OrbitSelectorItem } from "@/components/OrbitSelector";
 import { PACKAGE_VARIANTS } from "@/config/plans";
 import type { PackageVariant } from "@/types/monetization";
+import { useTranslation } from "react-i18next";
+import { isSqLang, variantLabel } from "@/lib/pricingSq";
 
 interface PricingDurationSelectorProps {
   value: PackageVariant["type"];
@@ -17,14 +19,19 @@ const ICONS: Record<PackageVariant["type"], ReactNode> = {
 };
 
 export const PricingDurationSelector = ({ value, onChange }: PricingDurationSelectorProps) => {
+  const { i18n } = useTranslation();
+  const lang = i18n.resolvedLanguage ?? i18n.language;
+  const sq = isSqLang(lang);
   const items: OrbitSelectorItem<PackageVariant["type"]>[] = PACKAGE_VARIANTS.map((variant) => ({
     value: variant.type,
-    label: variant.label,
+    label: variantLabel(variant.type, variant.label, lang),
     icon: ICONS[variant.type],
     description:
       variant.durationMonths === 1
-        ? "Pay monthly with no commitment discount."
-        : `${variant.durationMonths}-month commitment · save ${variant.discountPercent}%.`,
+        ? (sq ? "Pagesë mujore, pa zbritje." : "Pay monthly with no commitment discount.")
+        : sq
+          ? `Paketë ${variant.durationMonths}-mujore · kurseni ${variant.discountPercent}%.`
+          : `${variant.durationMonths}-month commitment · save ${variant.discountPercent}%.`,
   }));
 
   return (
@@ -32,17 +39,17 @@ export const PricingDurationSelector = ({ value, onChange }: PricingDurationSele
       items={items}
       selectedValue={value}
       onSelect={onChange}
-      ariaLabel="Commitment term"
+      ariaLabel={sq ? "Kohëzgjatja e paketës" : "Commitment term"}
       rotationInterval={2500}
       direction="reverse"
       centralContent={(focusedItem) => (
         <div className="flex flex-col items-center gap-2 px-2 text-center">
           <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-            Local time
+            {sq ? "Ora lokale" : "Local time"}
           </span>
           <LiveDigitalClock />
           <span className="text-xs font-semibold text-foreground">
-            {focusedItem?.label ?? "Choose term"}
+            {focusedItem?.label ?? (sq ? "Zgjidh kohëzgjatjen" : "Choose term")}
           </span>
         </div>
       )}
