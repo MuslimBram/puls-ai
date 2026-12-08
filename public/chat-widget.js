@@ -110,10 +110,12 @@
     .pulse-status.error { color: #b91c1c; }
     .pulse-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid rgba(15,23,42,.08); background: #fff; }
     .pulse-input { flex: 1; min-width: 0; border: 1px solid #cbd5e1; border-radius: 12px; padding: 10px 11px; font: inherit; font-size: 13px; color: #111827; background: #fff; }
-    .pulse-send { border: 0; border-radius: 12px; background: ${color}; color: white; padding: 0 14px; min-width: 64px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .pulse-send { border: 0; border-radius: 999px; background: ${color}; color: white; width: 40px; height: 40px; padding: 0; flex-shrink: 0; display: grid; place-items: center; cursor: pointer; }
+    .pulse-send svg { width: 18px; height: 18px; display: block; }
     .pulse-send:disabled, .pulse-input:disabled { opacity: .6; cursor: not-allowed; }
     .pulse-contact { padding: 8px 10px 0; border-top: 1px solid rgba(15,23,42,.08); background: #fff; }
-    .pulse-contact .pulse-input { width: 100%; }
+    .pulse-contact-row { display: flex; align-items: center; gap: 6px; }
+    .pulse-contact .pulse-input { flex: 1 1 auto; min-width: 0; width: 100%; padding: 8px 7px; font-size: 11px; }
     .pulse-check { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; color: #475569; margin-top: 6px; }
     /* Consent: one small row at the bottom, beside the chat button. While the
        chat is open it is shown only inside the chat (.pulse-consent-in). */
@@ -124,8 +126,10 @@
     .pulse-consent .yes, .pulse-consent-in .yes { background: ${color}; color: #fff; }
     .pulse-consent .no, .pulse-consent-in .no { background: ${declineColor || "#e2e8f0"}; color: ${declineColor ? "#fff" : "#111827"}; }
     .pulse-consent .short { display: none; }
-    .pulse-consent-in { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-top: 1px solid rgba(15,23,42,.08); background: #fff; font-size: 12px; line-height: 1.4; }
-    .pulse-consent-in .txt { flex: 1; min-width: 0; }
+    .pulse-consent-in { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; font-size: 11px; line-height: 1.2; }
+    .pulse-consent-in .txt { width: 82px; }
+    .pulse-consent-in .pulse-consent-actions { gap: 4px; }
+    .pulse-consent-in button { padding: 5px 7px; border-radius: 8px; font-size: 11px; }
     @media (max-width: 520px) {
       /* Phones: one small line next to the chat button. */
       .pulse-consent { top: auto; left: ${consentLeftMobile}px; right: ${size + 20}px; width: auto; bottom: calc(${bottomMobile}px + env(safe-area-inset-bottom, 0px)); min-height: ${size}px; padding: 5px 6px; border-radius: 12px; display: flex; align-items: center; gap: 5px; font-size: 11px; line-height: 1.3; }
@@ -138,6 +142,7 @@
     @media (max-width: 520px) {
       .pulse-wrap { right: 12px; bottom: calc(${bottomMobile}px + env(safe-area-inset-bottom, 0px)); left: 12px; }
       .pulse-panel { width: 100%; height: min(70vh, 560px); }
+      .pulse-contact .pulse-input { font-size: 10.5px; }
     }
     @media (prefers-reduced-motion: no-preference) {
       .pulse-panel[data-open="true"] { animation: pulse-in .16s ease-out; }
@@ -194,7 +199,10 @@
   const send = document.createElement("button");
   send.className = "pulse-send";
   send.type = "submit";
-  send.textContent = sendLabel;
+  // Icon only; the label stays for screen readers. Enter also sends (form submit).
+  send.setAttribute("aria-label", sendLabel);
+  send.title = sendLabel;
+  send.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.6 12 3.4 3.6l.01 6.53L16 12 3.41 13.87z"/></svg>';
   form.append(input, send);
 
   // Optional email + permission to be written to after the 24-hour window.
@@ -215,7 +223,10 @@
   const followUpText = document.createElement("span");
   followUpText.textContent = followUpLabel;
   checkLabel.append(followUp, followUpText);
-  contact.append(emailInput, checkLabel);
+  const contactRow = document.createElement("div");
+  contactRow.className = "pulse-contact-row";
+  contactRow.append(emailInput);
+  contact.append(contactRow, checkLabel);
   emailInput.addEventListener("input", () => {
     const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput.value.trim());
     followUp.disabled = !valid;
@@ -262,7 +273,7 @@
     banner.append(bannerText, bannerShort, actions);
     root.appendChild(banner);
 
-    // The same question inside the chat, above the email field; shown while the chat is open.
+    // The same question inside the chat, in the email row; shown while the chat is open.
     const inside = document.createElement("div");
     inside.className = "pulse-consent-in";
     const insideText = document.createElement("div");
@@ -274,7 +285,7 @@
     insideActions.className = "pulse-consent-actions";
     insideActions.append(insideNo, insideYes);
     inside.append(insideText, insideActions);
-    panel.insertBefore(inside, contact);
+    contactRow.appendChild(inside);
 
     const decide = (answer) => {
       storage.setItem(CONSENT_KEY, answer);
