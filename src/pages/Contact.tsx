@@ -39,6 +39,12 @@ export default function Contact() {
                     muslim.brami@gmail.com
                   </a>
                 </p>
+                <p className="text-sm text-muted-foreground">
+                  <a className="underline underline-offset-4" href="tel:+355697221224">
+                    +355 697 221 224
+                  </a>
+                </p>
+                <p className="text-sm text-muted-foreground">Tiranë, Shqipëri</p>
               </CardContent>
             </Card>
 
