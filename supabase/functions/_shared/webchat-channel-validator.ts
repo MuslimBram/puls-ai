@@ -12,6 +12,10 @@ export type WebchatPublicInput = {
   page_url?: unknown;
   channel_id?: unknown;
   event_id?: unknown;
+  kind?: unknown;
+  visitor_key?: unknown;
+  contact_consent?: unknown;
+  page_title?: unknown;
   // Deliberately reject these — they must never come from the browser
   user_id?: unknown;
   workspace_id?: unknown;
@@ -26,10 +30,67 @@ export type WebchatInputValidation =
       visitor_name?: string;
       visitor_email?: string;
       page_url?: string;
+      visitor_key?: string;
+      contact_consent: boolean;
+    }
+  | { ok: false; status: number; error: string };
+
+export type WebchatEventValidation =
+  | {
+      ok: true;
+      kind: "page_view";
+      channel_id: string;
+      event_id: string;
+      visitor_key: string;
+      page_url?: string;
+      page_title?: string;
     }
   | { ok: false; status: number; error: string };
 
 const EVENT_ID_PATTERN = /^[A-Za-z0-9:_-]+$/;
+// The widget only creates a visitor key after the visitor accepted the banner.
+const VISITOR_KEY_PATTERN = /^v:[A-Za-z0-9-]{8,64}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function readVisitorKey(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const key = value.trim();
+  return VISITOR_KEY_PATTERN.test(key) ? key : undefined;
+}
+
+function readEventId(value: unknown): { ok: true; event_id: string } | { ok: false; status: number; error: string } {
+  const event_id = typeof value === "string" ? value.trim() : "";
+  if (!event_id) return { ok: false, status: 400, error: "event_id is required" };
+  if (event_id.length < 8 || event_id.length > 200 || !EVENT_ID_PATTERN.test(event_id)) {
+    return { ok: false, status: 400, error: "invalid event_id" };
+  }
+  return { ok: true, event_id };
+}
+
+/**
+ * A page view from a visitor who accepted tracking in the widget banner.
+ * No visitor key means no consent, and the event is refused.
+ */
+export function validatePublicWebchatEvent(body: WebchatPublicInput): WebchatEventValidation {
+  if (body.user_id !== undefined || body.workspace_id !== undefined) {
+    return { ok: false, status: 400, error: "Invalid request parameters" };
+  }
+  if (body.kind !== "page_view") return { ok: false, status: 400, error: "unsupported kind" };
+
+  const channel_id = typeof body.channel_id === "string" ? body.channel_id.trim() : "";
+  if (!channel_id) return { ok: false, status: 400, error: "channel_id is required" };
+
+  const eventId = readEventId(body.event_id);
+  if (!eventId.ok) return eventId;
+
+  const visitor_key = readVisitorKey(body.visitor_key);
+  if (!visitor_key) return { ok: false, status: 400, error: "visitor_key is required" };
+
+  const page_url = typeof body.page_url === "string" ? body.page_url.trim().slice(0, 2048) || undefined : undefined;
+  const page_title = typeof body.page_title === "string" ? body.page_title.trim().slice(0, 300) || undefined : undefined;
+
+  return { ok: true, kind: "page_view", channel_id, event_id: eventId.event_id, visitor_key, page_url, page_title };
+}
 
 export function validatePublicWebchatInput(body: WebchatPublicInput): WebchatInputValidation {
   // user_id and workspace_id must never be trusted from the browser
@@ -61,8 +122,11 @@ export function validatePublicWebchatInput(body: WebchatPublicInput): WebchatInp
   const visitor_name = typeof body.visitor_name === "string" ? body.visitor_name.trim().slice(0, 200) || undefined : undefined;
   const visitor_email = typeof body.visitor_email === "string" ? body.visitor_email.trim().slice(0, 320) || undefined : undefined;
   const page_url = typeof body.page_url === "string" ? body.page_url.trim().slice(0, 2048) || undefined : undefined;
+  const visitor_key = readVisitorKey(body.visitor_key);
+  // Consent to be written to later only counts with a valid email to write to.
+  const contact_consent = body.contact_consent === true && !!visitor_email && EMAIL_PATTERN.test(visitor_email);
 
-  return { ok: true, channel_id, message, event_id, visitor_name, visitor_email, page_url };
+  return { ok: true, channel_id, message, event_id, visitor_name, visitor_email, page_url, visitor_key, contact_consent };
 }
 
 export type WebchatChannelRow = {

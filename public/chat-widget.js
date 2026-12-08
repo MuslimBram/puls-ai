@@ -17,6 +17,47 @@
   const color = /^#[0-9a-f]{6}$/i.test(rawColor) ? rawColor : "#3b82f6";
   const welcome = (script.getAttribute("data-welcome") || "Hi! How can we help you today?").slice(0, 500);
   const businessName = (script.getAttribute("data-name") || "Pulse AI").slice(0, 120);
+  // Visitor memory is off unless the site owner turns it on, and even then it
+  // starts only after the visitor accepts the banner.
+  const trackingEnabled = script.getAttribute("data-track") === "true";
+  const text = (name, fallback) => (script.getAttribute(name) || fallback).slice(0, 400);
+  const consentText = text("data-consent-text", "May we remember your visit so our replies fit what you were looking for?");
+  const consentYes = text("data-consent-accept", "Yes");
+  const consentNo = text("data-consent-decline", "No");
+  const emailPlaceholder = text("data-email-placeholder", "Your email (optional)");
+  const followUpLabel = text("data-followup-label", "You may email me later about this");
+  const CONSENT_KEY = "pulse_ai_consent";
+  const VISITOR_KEY = "pulse_ai_vk";
+  const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+  const getConsent = () => (storage ? storage.getItem(CONSENT_KEY) : null);
+  const getVisitorKey = () => {
+    if (!trackingEnabled || getConsent() !== "yes" || !storage) return undefined;
+    let key = storage.getItem(VISITOR_KEY);
+    if (!key || !/^v:[A-Za-z0-9-]{8,64}$/.test(key)) {
+      key = `v:${crypto.randomUUID()}`;
+      storage.setItem(VISITOR_KEY, key);
+    }
+    return key;
+  };
+  const sendPageView = () => {
+    const visitorKey = getVisitorKey();
+    if (!visitorKey) return;
+    fetch(proxyUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "omit",
+      cache: "no-store",
+      keepalive: true,
+      body: JSON.stringify({
+        kind: "page_view",
+        channel_id: channelId,
+        event_id: `pv:${crypto.randomUUID()}`,
+        visitor_key: visitorKey,
+        page_url: window.location.href,
+        page_title: document.title,
+      }),
+    }).catch(() => {});
+  };
 
   const host = document.createElement("div");
   host.id = "pulse-ai-chat-root";
@@ -47,6 +88,14 @@
     .pulse-input { flex: 1; min-width: 0; border: 1px solid #cbd5e1; border-radius: 12px; padding: 10px 11px; font: inherit; font-size: 13px; color: #111827; background: #fff; }
     .pulse-send { border: 0; border-radius: 12px; background: ${color}; color: white; padding: 0 14px; min-width: 64px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
     .pulse-send:disabled, .pulse-input:disabled { opacity: .6; cursor: not-allowed; }
+    .pulse-contact { padding: 8px 10px 0; border-top: 1px solid rgba(15,23,42,.08); background: #fff; }
+    .pulse-contact .pulse-input { width: 100%; }
+    .pulse-check { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; color: #475569; margin-top: 6px; }
+    .pulse-consent { width: min(360px, calc(100vw - 32px)); background: #fff; border: 1px solid rgba(15,23,42,.12); border-radius: 14px; box-shadow: 0 12px 30px rgba(0,0,0,.16); padding: 12px; margin-bottom: 10px; font-size: 12px; line-height: 1.45; }
+    .pulse-consent-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+    .pulse-consent button { border: 0; border-radius: 10px; padding: 7px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+    .pulse-consent .yes { background: ${color}; color: #fff; }
+    .pulse-consent .no { background: #e2e8f0; color: #111827; }
     @media (max-width: 520px) {
       .pulse-wrap { right: 12px; bottom: 12px; left: 12px; }
       .pulse-panel { width: 100%; height: min(70vh, 560px); }
@@ -109,7 +158,32 @@
   send.textContent = "Send";
   form.append(input, send);
 
-  panel.append(header, messages, status, form);
+  // Optional email + permission to be written to after the 24-hour window.
+  const contact = document.createElement("div");
+  contact.className = "pulse-contact";
+  const emailInput = document.createElement("input");
+  emailInput.className = "pulse-input";
+  emailInput.type = "email";
+  emailInput.maxLength = 320;
+  emailInput.autocomplete = "email";
+  emailInput.placeholder = emailPlaceholder;
+  emailInput.setAttribute("aria-label", emailPlaceholder);
+  const checkLabel = document.createElement("label");
+  checkLabel.className = "pulse-check";
+  const followUp = document.createElement("input");
+  followUp.type = "checkbox";
+  followUp.disabled = true;
+  const followUpText = document.createElement("span");
+  followUpText.textContent = followUpLabel;
+  checkLabel.append(followUp, followUpText);
+  contact.append(emailInput, checkLabel);
+  emailInput.addEventListener("input", () => {
+    const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput.value.trim());
+    followUp.disabled = !valid;
+    if (!valid) followUp.checked = false;
+  });
+
+  panel.append(header, messages, status, contact, form);
 
   const launcher = document.createElement("button");
   launcher.type = "button";
@@ -119,6 +193,31 @@
   launcher.textContent = "💬";
   wrap.append(panel, launcher);
   root.appendChild(wrap);
+
+  if (trackingEnabled && storage && getConsent() === null) {
+    const banner = document.createElement("div");
+    banner.className = "pulse-consent";
+    banner.setAttribute("role", "dialog");
+    const bannerText = document.createElement("div");
+    bannerText.textContent = consentText;
+    const actions = document.createElement("div");
+    actions.className = "pulse-consent-actions";
+    const no = document.createElement("button");
+    no.type = "button";
+    no.className = "no";
+    no.textContent = consentNo;
+    const yes = document.createElement("button");
+    yes.type = "button";
+    yes.className = "yes";
+    yes.textContent = consentYes;
+    actions.append(no, yes);
+    banner.append(bannerText, actions);
+    wrap.insertBefore(banner, panel);
+    no.addEventListener("click", () => { storage.setItem(CONSENT_KEY, "no"); banner.remove(); });
+    yes.addEventListener("click", () => { storage.setItem(CONSENT_KEY, "yes"); banner.remove(); sendPageView(); });
+  } else {
+    sendPageView();
+  }
 
   let pendingEventId = "";
   let pendingMessage = "";
@@ -166,6 +265,9 @@
           event_id: pendingEventId,
           message,
           page_url: window.location.href,
+          visitor_email: emailInput.value.trim() || undefined,
+          contact_consent: followUp.checked,
+          visitor_key: getVisitorKey(),
         }),
       });
 
