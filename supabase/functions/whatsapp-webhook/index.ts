@@ -272,17 +272,33 @@ async function ensureInboxMessage(
 
 async function ensureLead(
   sb: ReturnType<typeof createClient>,
-  workspaceId: string,
-  senderId: string,
+  params: { workspaceId: string; userId: string; senderId: string; content: string },
 ): Promise<string> {
-  const { data: lead, error } = await sb.from("leads").upsert({
-    workspace_id: workspaceId,
+  // leads has no unique key on (workspace_id, contact_identifier), so an upsert
+  // with that conflict target always failed. Look up first, insert only if new.
+  // user_id, message_content and source_name are NOT NULL on leads.
+  const { data: existing, error: lookupError } = await sb.from("leads")
+    .select("id")
+    .eq("workspace_id", params.workspaceId)
+    .eq("contact_identifier", params.senderId)
+    .limit(1)
+    .maybeSingle();
+  if (lookupError) throw new Error(`WHATSAPP_LEAD_LOOKUP_FAILED: ${lookupError.code ?? ""} ${lookupError.message ?? ""}`);
+  if (existing?.id) return existing.id;
+
+  const { data: lead, error } = await sb.from("leads").insert({
+    user_id: params.userId,
+    workspace_id: params.workspaceId,
     channel_type: "whatsapp",
-    contact_identifier: senderId,
+    contact_identifier: params.senderId,
     source_type: "whatsapp",
+    source_name: "WhatsApp",
+    message_content: params.content,
     status: "new",
-  }, { onConflict: "workspace_id,contact_identifier" }).select("id").single();
-  if (error || !lead?.id) throw new Error("WHATSAPP_LEAD_PERSIST_FAILED");
+  }).select("id").single();
+  if (error || !lead?.id) {
+    throw new Error(`WHATSAPP_LEAD_PERSIST_FAILED: ${error?.code ?? ""} ${error?.message ?? ""}`);
+  }
   return lead.id;
 }
 
@@ -535,7 +551,12 @@ serve(async (req) => {
             throw inboxErr;
           }
 
-          const leadId = await ensureLead(sb, channel.workspace_id, senderId);
+          const leadId = await ensureLead(sb, {
+            workspaceId: channel.workspace_id,
+            userId: channel.user_id,
+            senderId,
+            content: normalized.content,
+          });
 
           fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/customer-brain`, {
             method: "POST",
