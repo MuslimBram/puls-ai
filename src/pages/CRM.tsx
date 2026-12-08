@@ -5,6 +5,7 @@ import { DashboardLayout } from "@/components/DashboardLayout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePipelineStages, useDeals, usePipelineStats, useAllTasks, Deal } from "@/hooks/useCRM";
 import { ContactHubContent } from "@/components/ContactHubContent";
+import { PersonProfiles } from "@/components/crm/PersonProfiles";
 import { CallHistoryContent } from "@/components/CallHistoryContent";
 import { CrmStatsRow } from "@/components/crm/CrmStatsRow";
 import { PipelineBoard } from "@/components/crm/PipelineBoard";
@@ -12,7 +13,7 @@ import { PipelineAnalytics } from "@/components/crm/PipelineAnalytics";
 import { OpenTasksList } from "@/components/crm/OpenTasksList";
 import { NewDealDialog } from "@/components/crm/NewDealDialog";
 import { DealDetailDialog } from "@/components/crm/DealDetailDialog";
-import { Users, Phone } from "lucide-react";
+import { Users, Phone, UserCircle } from "lucide-react";
 import { CoachTour } from "@/components/CoachTour";
 
 const CRM = () => {
@@ -61,6 +62,7 @@ const CRM = () => {
             <TabsTrigger value="pipeline">{tr("Pipeline")}</TabsTrigger>
             <TabsTrigger value="tasks">{tr("Tasks")}</TabsTrigger>
             <TabsTrigger value="analytics">{tr("Analytics")}</TabsTrigger>
+            <TabsTrigger value="profiles"><UserCircle className="h-3.5 w-3.5 mr-1" />{tr("Profiles")}</TabsTrigger>
             <TabsTrigger value="contacts"><Users className="h-3.5 w-3.5 mr-1" />{tr("Contacts")}</TabsTrigger>
             <TabsTrigger value="calls"><Phone className="h-3.5 w-3.5 mr-1" />{tr("Calls")}</TabsTrigger>
           </TabsList>
@@ -92,6 +94,10 @@ const CRM = () => {
 
           <TabsContent value="contacts">
             <ContactHubContent />
+          </TabsContent>
+
+          <TabsContent value="profiles">
+            <PersonProfiles />
           </TabsContent>
 
           <TabsContent value="calls">
