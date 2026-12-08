@@ -42,6 +42,9 @@
   const consentNoteMobile = text("data-consent-note-mobile", "");
   // Phones: left edge of the consent row, so it can sit beside a site's own left-hand button.
   const consentLeftMobile = Math.max(0, px("data-consent-left-mobile", 12));
+  // Computers: "side" (default) puts the card at the right edge, higher up;
+  // "bottom" puts it as one small row at the bottom, beside the chat button.
+  const consentAtBottom = text("data-consent-position", "side") === "bottom";
   const rawDecline = (script.getAttribute("data-decline-color") || "").trim();
   const declineColor = /^#[0-9a-f]{6}$/i.test(rawDecline) ? rawDecline : "";
   const CONSENT_KEY = "pulse_ai_consent";
@@ -123,6 +126,11 @@
     .pulse-consent .yes { background: ${color}; color: #fff; }
     .pulse-consent .no { background: ${declineColor || "#e2e8f0"}; color: ${declineColor ? "#fff" : "#111827"}; }
     .pulse-consent .short { display: none; }
+    @media (min-width: 521px) {
+      .pulse-consent.at-bottom { top: auto; bottom: ${bottomDesktop}px; right: ${size + 28}px; width: auto; max-width: calc(100vw - ${size + 48}px); min-height: ${size}px; padding: 6px 8px 6px 12px; display: flex; align-items: center; gap: 10px; }
+      .pulse-consent.at-bottom .pulse-consent-actions { margin-top: 0; flex-shrink: 0; }
+      .pulse-consent.at-bottom button { padding: 5px 12px; }
+    }
     @media (max-width: 520px) {
       /* Phones: one small line next to the chat button. */
       .pulse-consent { top: auto; left: ${consentLeftMobile}px; right: ${size + 20}px; width: auto; bottom: calc(${bottomMobile}px + env(safe-area-inset-bottom, 0px)); min-height: ${size}px; padding: 5px 6px; border-radius: 12px; display: flex; align-items: center; gap: 5px; font-size: 11px; line-height: 1.3; }
@@ -234,7 +242,7 @@
 
   if (trackingEnabled && storage && getConsent() === null) {
     const banner = document.createElement("div");
-    banner.className = "pulse-consent";
+    banner.className = consentAtBottom ? "pulse-consent at-bottom" : "pulse-consent";
     banner.setAttribute("role", "dialog");
     const bannerText = document.createElement("div");
     bannerText.className = "long";
