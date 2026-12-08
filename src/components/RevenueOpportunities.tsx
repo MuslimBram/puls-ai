@@ -3,10 +3,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDeepAnalytics } from "@/hooks/useDeepAnalytics";
 import { useConversionTracking } from "@/hooks/useConversionTracking";
+import { useSq } from "@/lib/uiSq";
 import { Link } from "react-router-dom";
 import { DollarSign, Lightbulb, TrendingUp, Zap } from "lucide-react";
 
 interface Opportunity {
+  key: string;
   title: string;
   description: string;
   action: string;
@@ -14,27 +16,49 @@ interface Opportunity {
   priority: "high" | "medium" | "low";
 }
 
+// Titujt anglisht që analitika i ka regjistruar gjithmonë.
+const TRACK_TITLE: Record<string, string> = {
+  "hot-leads": "Follow up on hot leads",
+  "response-time": "Speed up response time",
+  "failed-automations": "Fix failing automations",
+  "lead-scoring": "Enable AI lead scoring",
+  broadcast: "Scale with broadcast campaigns",
+};
+
+const PRIORITY_SQ = { high: "e lartë", medium: "mesatare", low: "e ulët" } as const;
+
 export const RevenueOpportunities = () => {
   const metrics = useDeepAnalytics("7d");
   const { track } = useConversionTracking();
+  const sq = useSq();
+  const L = (en: string, al: string) => (sq ? al : en);
 
   const opportunities: Opportunity[] = [];
 
   if (metrics.hotLeads > 0) {
     opportunities.push({
-      title: "Follow up on hot leads",
-      description: `${metrics.hotLeads} high-intent leads haven't been contacted. Estimated pipeline: $${metrics.predictedPipelineValue.toLocaleString()}.`,
-      action: "View leads",
+      key: "hot-leads",
+      title: L("Follow up on hot leads", "Ndiqni lead-et e nxehtë"),
+      description: L(
+        `${metrics.hotLeads} high-intent leads haven't been contacted. Estimated pipeline: $${metrics.predictedPipelineValue.toLocaleString()}.`,
+        `${metrics.hotLeads} lead-e me interes të lartë nuk janë kontaktuar. Vlera e vlerësuar: $${metrics.predictedPipelineValue.toLocaleString()}.`,
+      ),
+      action: L("View leads", "Shiko lead-et"),
       href: "/leads",
       priority: "high",
     });
   }
 
   if (metrics.avgResponseMin > 30) {
+    // Pa shifra të pambështetura: tregojmë vetëm kohën e matur.
     opportunities.push({
-      title: "Speed up response time",
-      description: `Average response is ${Math.round(metrics.avgResponseMin)} minutes. Reducing to <15min can increase conversion by 35%.`,
-      action: "Open inbox",
+      key: "response-time",
+      title: L("Speed up response time", "Përshpejtoni përgjigjet"),
+      description: L(
+        `Average first response is ${Math.round(metrics.avgResponseMin)} minutes. Reply to waiting conversations first.`,
+        `Përgjigja e parë mesatare është ${Math.round(metrics.avgResponseMin)} minuta. Nisni me bisedat që presin.`,
+      ),
+      action: L("Open inbox", "Hap inbox-in"),
       href: "/inbox",
       priority: "high",
     });
@@ -42,9 +66,13 @@ export const RevenueOpportunities = () => {
 
   if (metrics.autoFailed > 0) {
     opportunities.push({
-      title: "Fix failing automations",
-      description: `${metrics.autoFailed} automations failed this week, potentially missing follow-up opportunities.`,
-      action: "Check automations",
+      key: "failed-automations",
+      title: L("Fix failing automations", "Rregulloni automatizimet që dështojnë"),
+      description: L(
+        `${metrics.autoFailed} automations failed this week, potentially missing follow-up opportunities.`,
+        `${metrics.autoFailed} automatizime dështuan këtë javë dhe mund të humbasin follow-up-e.`,
+      ),
+      action: L("Check automations", "Kontrollo automatizimet"),
       href: "/automations",
       priority: "medium",
     });
@@ -52,9 +80,13 @@ export const RevenueOpportunities = () => {
 
   if (metrics.totalLeads > 5 && metrics.scoredLeadCoverage < 50) {
     opportunities.push({
-      title: "Enable AI lead scoring",
-      description: `Only ${metrics.scoredLeadCoverage}% of leads are scored. Full scoring helps prioritize the best opportunities.`,
-      action: "View analytics",
+      key: "lead-scoring",
+      title: L("Enable AI lead scoring", "Aktivizoni vlerësimin e lead-eve me AI"),
+      description: L(
+        `Only ${metrics.scoredLeadCoverage}% of leads are scored. Full scoring helps prioritize the best opportunities.`,
+        `Vetëm ${metrics.scoredLeadCoverage}% e lead-eve janë vlerësuar. Vlerësimi i plotë ndihmon të zgjidhni mundësitë më të mira.`,
+      ),
+      action: L("View analytics", "Shiko analitikën"),
       href: "/analytics",
       priority: "medium",
     });
@@ -63,9 +95,13 @@ export const RevenueOpportunities = () => {
   // Contextual upgrade suggestions
   if (metrics.totalLeads > 20) {
     opportunities.push({
-      title: "Scale with broadcast campaigns",
-      description: "Your lead volume supports broadcast outreach. Upgrade to run targeted campaigns at scale.",
-      action: "Explore plans",
+      key: "broadcast",
+      title: L("Scale with broadcast campaigns", "Rrituni me fushata masive"),
+      description: L(
+        "Your lead volume supports broadcast outreach. Upgrade to run targeted campaigns at scale.",
+        "Numri i lead-eve ju lejon fushata masive. Kaloni në një plan më të lartë për fushata të synuara.",
+      ),
+      action: L("Explore plans", "Shiko planet"),
       href: "/pricing",
       priority: "low",
     });
@@ -81,12 +117,12 @@ export const RevenueOpportunities = () => {
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
           <DollarSign className="h-4 w-4 text-primary" />
-          Revenue Opportunities
+          {L("Revenue Opportunities", "Mundësi të ardhurash")}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         {opportunities.slice(0, 4).map((opp) => (
-          <div key={opp.title} className="rounded-lg border border-border/60 p-3">
+          <div key={opp.key} className="rounded-lg border border-border/60 p-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-start gap-2">
                 {opp.priority === "high" ? (
@@ -105,12 +141,12 @@ export const RevenueOpportunities = () => {
                 variant={opp.priority === "high" ? "default" : "secondary"}
                 className="shrink-0 text-[10px]"
               >
-                {opp.priority}
+                {sq ? PRIORITY_SQ[opp.priority] : opp.priority}
               </Badge>
             </div>
             <Link
               to={opp.href}
-              onClick={() => track("suggestion_accepted", { title: opp.title })}
+              onClick={() => track("suggestion_accepted", { title: TRACK_TITLE[opp.key] ?? opp.key })}
             >
               <Button size="sm" variant="ghost" className="mt-2 h-7 px-0 text-xs text-primary">
                 {opp.action} →

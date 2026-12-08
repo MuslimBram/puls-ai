@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { trNow } from "@/lib/uiSq";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,15 +41,15 @@ export const WithdrawalRequestPanel = () => {
   const handleSubmit = async () => {
     const numAmount = parseFloat(amount);
     if (!numAmount || numAmount <= 0) {
-      toast.error("Enter a valid amount");
+      toast.error(trNow("Enter a valid amount"));
       return;
     }
     if (numAmount > (wallet.current_balance ?? 0)) {
-      toast.error("Amount exceeds your balance");
+      toast.error(trNow("Amount exceeds your balance"));
       return;
     }
     if (!payoutMethod || !payoutEmail.trim()) {
-      toast.error("Fill in the method and email");
+      toast.error(trNow("Fill in the method and email"));
       return;
     }
 
@@ -65,7 +66,7 @@ export const WithdrawalRequestPanel = () => {
       setAmount("");
       setPayoutEmail("");
       setPayoutMethod("");
-      toast.success("Request sent! AI is analyzing before approval.");
+      toast.success(trNow("Request sent! AI is analyzing before approval."));
     } catch {
       // handled by hook
     } finally {
@@ -79,36 +80,36 @@ export const WithdrawalRequestPanel = () => {
         <CardHeader className="pb-2">
           <CardTitle className="text-base flex items-center gap-2">
             <Wallet className="h-4 w-4 text-primary" />
-            My Wallet
+            {trNow("My Wallet")}
           </CardTitle>
-          <CardDescription>Balance and withdrawals</CardDescription>
+          <CardDescription>{trNow("Balance and withdrawals")}</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-3 gap-3 mb-4">
             <div className="rounded-lg border border-border p-3 text-center">
               <p className="text-lg font-bold text-foreground">{formatALL(wallet.current_balance ?? 0)}</p>
-              <p className="text-xs text-muted-foreground">Available</p>
+              <p className="text-xs text-muted-foreground">{trNow("Available")}</p>
             </div>
             <div className="rounded-lg border border-border p-3 text-center">
               <p className="text-lg font-bold text-primary">{formatALL(wallet.lifetime_earnings ?? 0)}</p>
-              <p className="text-xs text-muted-foreground">Total Earned</p>
+              <p className="text-xs text-muted-foreground">{trNow("Total Earned")}</p>
             </div>
             <div className="rounded-lg border border-border p-3 text-center">
               <p className="text-lg font-bold text-muted-foreground">{formatALL(wallet.pending_amount ?? 0)}</p>
-              <p className="text-xs text-muted-foreground">Pending</p>
+              <p className="text-xs text-muted-foreground">{trNow("Pending")}</p>
             </div>
           </div>
 
           <div className="rounded-lg border border-border bg-primary/5 p-3 text-xs text-muted-foreground mb-4 flex items-start gap-2">
             <Info className="h-4 w-4 shrink-0 text-primary mt-0.5" />
-            <p>Wallet is automatically funded from referral earnings. Withdrawals are processed via PayPal or Payoneer only.</p>
+            <p>{trNow("Wallet is automatically funded from referral earnings. Withdrawals are processed via PayPal or Payoneer only.")}</p>
           </div>
 
           <div className="space-y-3 rounded-lg border border-border p-4">
-            <p className="text-sm font-medium text-foreground">Request Withdrawal</p>
+            <p className="text-sm font-medium text-foreground">{trNow("Request Withdrawal")}</p>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="text-xs">Amount (ALL)</Label>
+                <Label className="text-xs">{trNow("Amount (ALL)")}</Label>
                 <Input
                   type="number"
                   placeholder="0.00"
@@ -119,9 +120,9 @@ export const WithdrawalRequestPanel = () => {
                 />
               </div>
               <div>
-                <Label className="text-xs">Method</Label>
+                <Label className="text-xs">{trNow("Method")}</Label>
                 <Select value={payoutMethod} onValueChange={setPayoutMethod}>
-                  <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
+                  <SelectTrigger><SelectValue placeholder={trNow("Select")} /></SelectTrigger>
                   <SelectContent>
                     {PAYOUT_METHODS.map((m) => (
                       <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
@@ -143,7 +144,7 @@ export const WithdrawalRequestPanel = () => {
             )}
             <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 rounded p-2">
               <AlertTriangle className="h-3.5 w-3.5 text-destructive shrink-0" />
-              Each request is analyzed by AI before approval to ensure legitimacy.
+              {trNow("Each request is analyzed by AI before approval to ensure legitimacy.")}
             </div>
             <Button onClick={handleSubmit} disabled={submitting || !payoutMethod || !payoutEmail.trim()} className="w-full">
               <Send className="h-4 w-4 mr-2" />
@@ -156,7 +157,7 @@ export const WithdrawalRequestPanel = () => {
       {payouts.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Withdrawal History</CardTitle>
+            <CardTitle className="text-sm">{trNow("Withdrawal History")}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-2">
@@ -175,7 +176,7 @@ export const WithdrawalRequestPanel = () => {
                       </div>
                     </div>
                     <div className="text-right flex items-center gap-2">
-                      <Badge variant={cfg.variant} className="text-[10px]">{cfg.label}</Badge>
+                      <Badge variant={cfg.variant} className="text-[10px]">{trNow(cfg.label)}</Badge>
                     </div>
                   </div>
                 );

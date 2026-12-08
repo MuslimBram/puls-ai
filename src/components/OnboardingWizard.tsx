@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { trNow } from "@/lib/uiSq";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -23,13 +24,13 @@ export const OnboardingWizard = () => {
         <div className="flex items-center justify-between">
           <CardTitle className="flex items-center gap-2 text-base">
             <Rocket className="h-5 w-5 text-primary" />
-            Setup Your Platform
+            {trNow("Setup Your Platform")}
           </CardTitle>
           <div className="flex items-center gap-2">
             <Badge variant="secondary" className="text-xs">
               {completionScore}% complete
             </Badge>
-            <Button aria-label="Close"
+            <Button aria-label={trNow("Close")}
               variant="ghost"
               size="icon"
               className="h-6 w-6 text-muted-foreground hover:text-foreground"

@@ -7,6 +7,7 @@ import { useInbox } from "@/hooks/useInbox";
 import { useAutomationWorkflows } from "@/hooks/useAutomations";
 import { Rocket, Check, Circle } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useSq } from "@/lib/uiSq";
 
 interface Milestone {
   label: string;
@@ -20,37 +21,39 @@ export const GrowthProgressIndicator = () => {
   const { leads } = useLeads();
   const { messages } = useInbox();
   const { workflows: automations } = useAutomationWorkflows();
+  const sq = useSq();
+  const L = (en: string, al: string) => (sq ? al : en);
 
   const milestones: Milestone[] = [
     {
-      label: "Connect first channel",
+      label: L("Connect first channel", "Lidhni kanalin e parë"),
       done: (channels ?? []).length > 0,
       href: "/connections",
-      suggestion: "Connect a messaging channel to start receiving leads",
+      suggestion: L("Connect a messaging channel to start receiving leads", "Lidhni një kanal mesazhesh për të marrë lead-e"),
     },
     {
-      label: "Capture 10+ leads",
+      label: L("Capture 10+ leads", "Kapni 10+ lead-e"),
       done: (leads ?? []).length >= 10,
       href: "/leads",
-      suggestion: "Add keywords or connect more channels to capture leads",
+      suggestion: L("Add keywords or connect more channels to capture leads", "Shtoni fjalë kyçe ose lidhni më shumë kanale për të kapur lead-e"),
     },
     {
-      label: "Reply to 5+ messages",
+      label: L("Reply to 5+ messages", "Përgjigjuni 5+ mesazheve"),
       done: (messages ?? []).filter((m) => !m.is_unread).length >= 5,
       href: "/inbox",
-      suggestion: "Respond to inbox messages to build engagement",
+      suggestion: L("Respond to inbox messages to build engagement", "Përgjigjuni mesazheve në inbox"),
     },
     {
-      label: "Create an automation",
+      label: L("Create an automation", "Krijoni një automatizim"),
       done: (automations ?? []).length > 0,
       href: "/automations",
-      suggestion: "Set up auto-replies or lead routing workflows",
+      suggestion: L("Set up auto-replies or lead routing workflows", "Konfiguroni përgjigje automatike ose shpërndarjen e lead-eve"),
     },
     {
-      label: "Connect 3+ channels",
+      label: L("Connect 3+ channels", "Lidhni 3+ kanale"),
       done: (channels ?? []).length >= 3,
       href: "/connections",
-      suggestion: "Add more channels for multi-channel engagement",
+      suggestion: L("Add more channels for multi-channel engagement", "Shtoni kanale për komunikim në shumë kanale"),
     },
   ];
 
@@ -64,7 +67,7 @@ export const GrowthProgressIndicator = () => {
         <div className="flex items-center justify-between">
           <CardTitle className="flex items-center gap-2 text-base">
             <Rocket className="h-4 w-4 text-primary" />
-            Growth Progress
+            {L("Growth Progress", "Progresi i rritjes")}
           </CardTitle>
           <Badge variant="secondary">{completed}/{milestones.length}</Badge>
         </div>

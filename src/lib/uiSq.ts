@@ -691,6 +691,86 @@ export const UI_SQ: Record<string, string> = {
   "Website chat": "Chat-i i faqes",
   "Loading...": "Duke u ngarkuar...",
   "Phone": "Telefon",
+  // ── Dashboard ──
+  "Limit reached": "Limiti u arrit", "Unread": "Të palexuara", "Plan Usage": "Përdorimi i planit", "Needs reconnecting": "Kërkon rilidhje",
+  "Active, with errors": "Aktiv, me gabime", "Conversation not found": "Biseda nuk u gjet",
+  "Ads synced": "Reklamat u sinkronizuan", "updated.": "u përditësuan.", "Sync failed": "Sinkronizimi dështoi",
+  "Connect the ad account in Connections first.": "Lidhni fillimisht llogarinë e reklamave te Lidhjet.",
+  // Hapat e aktivizimit (useActivation)
+  "Verify your email": "Verifikoni email-in", "Confirm your email to secure your account.": "Konfirmoni email-in për të siguruar llogarinë.",
+  "Complete business profile": "Plotësoni profilin e biznesit",
+  "So the AI knows your business, services and audience.": "Që AI të njohë biznesin, shërbimet dhe audiencën tuaj.",
+  "Set up": "Konfiguro", "Add monitoring keywords": "Shtoni fjalë kyçe për monitorim",
+  "Capture leads from conversations across channels.": "Kapni lead-e nga bisedat në të gjitha kanalet.",
+  "Connect a channel": "Lidhni një kanal", "WhatsApp, Telegram, Email, or Website Chat.": "WhatsApp, Telegram, Email ose chat-i i faqes.",
+  "Connect": "Lidh", "Train the AI": "Trajnoni AI-në",
+  "Add your website or documents to the knowledge base.": "Shtoni faqen ose dokumentet në bazën e njohurive.",
+  "Train": "Trajno", "Send your first reply": "Dërgoni përgjigjen e parë",
+  "Reply to a message from the unified inbox.": "Përgjigjuni një mesazhi nga inbox-i i unifikuar.",
+  "Open inbox": "Hap inbox-in", "Create your first automation": "Krijoni automatizimin e parë",
+  "Auto-reply, route messages, or follow up leads.": "Përgjigje automatike, shpërndarje mesazhesh ose follow-up i lead-eve.",
+  // Kartat e tjera të dashboard-it
+  "Your Plan & Billing": "Plani & faturimi",
+  "Current plan": "Plani aktual",
+  "Monthly price": "Çmimi mujor",
+  "Referral attribution active": "Referimi është aktiv",
+  "Any applicable referral benefit follows the active billing and referral terms for this workspace.": "Çdo përfitim nga referimi ndjek kushtet aktive të faturimit dhe referimit për këtë biznes.",
+  "No active partner/freelancer account": "Nuk ka llogari aktive partneri/freelancer-i",
+  "Referral code copied!": "Kodi i referimit u kopjua!",
+  "Freelancer Dashboard": "Paneli i freelancer-it",
+  "Your earnings and referrals": "Fitimet dhe referimet tuaja",
+  "Balance": "Bilanci",
+  "Total earned": "Fituar gjithsej",
+  "Referred businesses": "Biznese të referuara",
+  "Configured commission": "Komisioni i konfiguruar",
+  "Your referral code": "Kodi juaj i referimit",
+  "Partner commission": "Komisioni i partnerit",
+  "Applied to eligible first-payment commissions under active partner terms": "Zbatohet mbi pagesën e parë sipas kushteve aktive të partnerëve",
+  "Management earnings": "Fitimet nga menaxhimi",
+  "Per approved relation": "Sipas marrëdhënies së miratuar",
+  "Shown according to the active management relation and recorded transactions": "Tregohet sipas marrëdhënies aktive të menaxhimit dhe transaksioneve të regjistruara",
+  "Recent Commissions": "Komisionet e fundit",
+  "Recent Transactions": "Transaksionet e fundit",
+  "Admin / Owner Panel": "Paneli i Admin / Owner",
+  "Control the earnings ecosystem from the Admin page": "Menaxhoni fitimet nga faqja e administrimit",
+  "Account-configured": "Sipas llogarisë",
+  "Business referral reward": "Shpërblimi për referimin e biznesit",
+  "Referral-configured": "Sipas referimit",
+  "Go to Admin page to view subscriptions, referrals, commissions and approvals.": "Shkoni te faqja e administrimit për abonimet, referimet, komisionet dhe miratimet.",
+  "Pending": "Në pritje",
+  "Approved": "Miratuar",
+  "Enter a valid amount": "Shkruani një shumë të vlefshme",
+  "Amount exceeds your balance": "Shuma kalon bilancin tuaj",
+  "Fill in the method and email": "Plotësoni mënyrën dhe email-in",
+  "Request sent! AI is analyzing before approval.": "Kërkesa u dërgua! AI e analizon para miratimit.",
+  "My Wallet": "Portofoli im",
+  "Balance and withdrawals": "Bilanci dhe tërheqjet",
+  "Available": "Në dispozicion",
+  "Total Earned": "Fituar gjithsej",
+  "Wallet is automatically funded from referral earnings. Withdrawals are processed via PayPal or Payoneer only.": "Portofoli mbushet vetë nga fitimet e referimeve. Tërheqjet bëhen vetëm me PayPal ose Payoneer.",
+  "Request Withdrawal": "Kërko tërheqje",
+  "Amount (ALL)": "Shuma (ALL)",
+  "Method": "Mënyra",
+  "Select": "Zgjidh",
+  "Each request is analyzed by AI before approval to ensure legitimacy.": "Çdo kërkesë analizohet nga AI para miratimit, për të siguruar ligjshmërinë.",
+  "Withdrawal History": "Historia e tërheqjeve",
+  "Industry Pack": "Paketa e industrisë",
+  "Dismiss walkthrough": "Mbyll prezantimin",
+  "See how to connect a channel, set up AI replies, and create your first automation in 2 minutes.": "Shihni si të lidhni një kanal, të konfiguroni përgjigjet me AI dhe të krijoni automatizimin e parë, në 2 minuta.",
+  "Watch now": "Shiko tani",
+  "2-minute walkthrough": "Prezantim 2-minutësh",
+  "Setup Your Platform": "Konfiguroni platformën",
+  "Close": "Mbyll",
+  "Welcome! Here's where you start": "Mirë se vini! Këtu nisni",
+  "This is your main dashboard where you can see stats, new messages and upcoming tasks.": "Ky është paneli kryesor: statistikat, mesazhet e reja dhe detyrat e radhës.",
+  "Complete Your Business Profile": "Plotësoni profilin e biznesit",
+  "Add your name, logo, description and contact information for your business.": "Shtoni emrin, logon, përshkrimin dhe kontaktet e biznesit.",
+  "Connect Your Channels": "Lidhni kanalet",
+  "Connect WhatsApp, Telegram, Email or Chat to receive messages in your Inbox.": "Lidhni WhatsApp, Telegram, Email ose Chat për të marrë mesazhe në Inbox.",
+  "Your AI Is Ready!": "AI juaj është gati!",
+  "AI will learn from your business and respond to customers automatically.": "AI mëson nga biznesi juaj dhe u përgjigjet klientëve automatikisht.",
+  "Go there": "Shko atje",
+  "Skip tour": "Kalo udhëzuesin",
 };
 
 export const trUi = (text: string, lang?: string) => (lang?.startsWith("sq") ? UI_SQ[text] ?? text : text);
@@ -700,6 +780,15 @@ export function useTr() {
   const lang = i18n.language;
   return (text: string) => trUi(text, lang);
 }
+
+/** true kur gjuha e ndërfaqes është shqip. */
+export function useSq() {
+  const { i18n } = useTranslation();
+  return (i18n.resolvedLanguage ?? i18n.language ?? "").startsWith("sq");
+}
+
+/** Hap dritaren "AI Help" (FloatingAIBot) nga çdo vend i aplikacionit. */
+export const openAiHelp = () => window.dispatchEvent(new CustomEvent("pulse:open-ai-help"));
 
 /** Përkthim pa hook, për komponentë ndihmës brenda të njëjtit skedar. */
 export const trNow = (text: string) => trUi(text, i18n.language);
