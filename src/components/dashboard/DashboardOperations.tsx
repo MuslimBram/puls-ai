@@ -33,6 +33,16 @@ import { useSq } from "@/lib/uiSq";
 
 const STALE_DAYS = 7;
 
+/** Kur ngarkimi dështon, shfaqet gabimi; nuk paraqitet zero sikur biznesi nuk ka aktivitet. */
+const LoadError = ({ title, L }: { title: string; L: (en: string, al: string) => string }) => (
+  <Card className="border-destructive/40">
+    <CardContent className="py-6 text-sm text-muted-foreground">
+      <p className="font-medium text-foreground">{title}</p>
+      <p>{L("Data could not be loaded. Refresh the page; if it persists, check the connection.", "Të dhënat nuk u ngarkuan. Rifresko faqen; nëse vazhdon, kontrollo lidhjen.")}</p>
+    </CardContent>
+  </Card>
+);
+
 const useL = () => {
   const sq = useSq();
   return (en: string, al: string) => (sq ? al : en);
@@ -79,7 +89,7 @@ export const PendingActionsCard = () => {
   const { workspace } = useWorkspace();
   const wsId = workspace?.id;
 
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["dashboard-pending-actions", wsId],
     enabled: !!wsId,
     queryFn: async () => {
@@ -99,15 +109,19 @@ export const PendingActionsCard = () => {
         supabase.from("automation_workflows").select("is_active").eq("workspace_id", wsId!),
         supabase.from("automation_workflows").select("id").eq("workspace_id", wsId!),
       ]);
+      if (stale.error) throw stale.error;
+      if (autos.error) throw autos.error;
+      if (workflowIds.error) throw workflowIds.error;
       const ids = (workflowIds.data ?? []).map((w) => w.id);
       let failed = 0;
       if (ids.length > 0) {
-        const { count } = await supabase
+        const { count, error: logsError } = await supabase
           .from("automation_logs")
           .select("id", { count: "exact", head: true })
           .in("workflow_id", ids)
           .in("status", ["error", "failed"])
           .gte("created_at", weekAgo);
+        if (logsError) throw logsError;
         failed = count ?? 0;
       }
       const rows = autos.data ?? [];
@@ -125,6 +139,7 @@ export const PendingActionsCard = () => {
 
   const stale = data?.stale ?? [];
   const nothingPending = !!data && stale.length === 0 && awaitingReply === 0 && data.failedRuns === 0;
+  if (isError) return <LoadError title={L("Pending actions", "Veprime në pritje")} L={L} />;
 
   return (
     <Card>
@@ -197,7 +212,7 @@ export const PipelineSnapshotCard = () => {
   const wsId = workspace?.id;
   const metrics = useDeepAnalytics("7d");
 
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["dashboard-pipeline", wsId],
     enabled: !!wsId,
     queryFn: async () => {
@@ -206,6 +221,8 @@ export const PipelineSnapshotCard = () => {
         supabase.from("leads").select("status").eq("workspace_id", wsId!).eq("is_deleted", false),
         supabase.from("deals").select("deal_value, currency").eq("workspace_id", wsId!).gte("won_at", monthStart),
       ]);
+      if (leads.error) throw leads.error;
+      if (won.error) throw won.error;
       const counts: Record<string, number> = {};
       for (const row of leads.data ?? []) counts[row.status ?? "new"] = (counts[row.status ?? "new"] ?? 0) + 1;
       const wonRows = won.data ?? [];
@@ -225,6 +242,7 @@ export const PipelineSnapshotCard = () => {
     { key: "converted", label: L("Won", "Fituar") },
   ];
   const total = Math.max(1, stages.reduce((s, st) => s + (data?.counts[st.key] ?? 0), 0));
+  if (isError) return <LoadError title={L("Pipeline", "Pipeline")} L={L} />;
 
   return (
     <Card>
@@ -278,7 +296,7 @@ export const DealsSnapshotCard = () => {
   const { workspace } = useWorkspace();
   const wsId = workspace?.id;
 
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["dashboard-deals", wsId],
     enabled: !!wsId,
     queryFn: async () => {
@@ -291,6 +309,8 @@ export const DealsSnapshotCard = () => {
           .is("won_at", null)
           .is("lost_at", null),
       ]);
+      if (stages.error) throw stages.error;
+      if (deals.error) throw deals.error;
       return { stages: stages.data ?? [], deals: deals.data ?? [] };
     },
   });
@@ -310,6 +330,8 @@ export const DealsSnapshotCard = () => {
     })
     .sort((a, b) => String(a.expected_close_date).localeCompare(String(b.expected_close_date)))
     .slice(0, 3);
+
+  if (isError) return <LoadError title={L("Deals", "Marrëveshjet")} L={L} />;
 
   return (
     <Card>
