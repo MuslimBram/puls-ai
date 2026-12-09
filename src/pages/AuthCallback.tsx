@@ -204,7 +204,7 @@ export default function AuthCallback() {
       localStorage.removeItem("pending_social_registration");
       localStorage.removeItem("registration_source");
       sessionStorage.removeItem("registration_account_type");
-      toast.success("Two-factor authentication is enabled.");
+      toast.success("Vërtetimi me dy hapa është aktivizuar.");
       setPhase("done");
       window.location.replace(safeNext);
     } catch (cause) {
