@@ -66,7 +66,7 @@ const Login = () => {
       body: { action: "send_code" },
     });
     if (error || data?.error) {
-      toast.error(data?.error || tr("Failed to send code"));
+      toast.error(data?.error || tr("Kodi nuk u dërgua"));
       return null;
     }
     return data;
@@ -121,7 +121,7 @@ const Login = () => {
       });
 
       if (error || !data?.verified) {
-        toast.error(tr("Wrong security code!"));
+        toast.error(tr("Kodi i sigurisë është i gabuar!"));
         setVerifyingSecCode(false);
         return;
       }
@@ -131,7 +131,7 @@ const Login = () => {
       setLoginStep("2fa");
       setTwoFAMethod("choose");
     } catch {
-      toast.error(tr("Error verifying code"));
+      toast.error(tr("Gabim gjatë verifikimit të kodit"));
     }
     setVerifyingSecCode(false);
   };
@@ -152,7 +152,7 @@ const Login = () => {
         });
 
         if (enrollError || enrollData?.error) {
-          toast.error(enrollData?.error || tr("Error during Authenticator setup"));
+          toast.error(enrollData?.error || tr("Gabim gjatë konfigurimit të aplikacionit të vërtetimit"));
           setEnrolling(false);
           return;
         }
@@ -162,7 +162,7 @@ const Login = () => {
         setTwoFAMethod("authenticator_enroll");
       }
     } catch {
-      toast.error(tr("Error checking Authenticator"));
+      toast.error(tr("Gabim gjatë kontrollit të aplikacionit të vërtetimit"));
     }
     setEnrolling(false);
     setOtpCode("");
@@ -175,9 +175,9 @@ const Login = () => {
     if (result) {
       setMaskedEmail(result.email || email);
       if (result.sent) {
-        toast.success(tr("Code sent to your email"));
+        toast.success(tr("Kodi u dërgua në email-in tënd"));
       } else {
-        toast.error(tr("Email was not sent. Check email configuration."));
+        toast.error(tr("Email-i nuk u dërgua. Kontrollo konfigurimin e email-it."));
       }
     }
   };
@@ -186,7 +186,7 @@ const Login = () => {
     setResending(true);
     const result = await sendOTPCode();
     if (result?.sent) {
-      toast.success(tr("New code sent to email"));
+      toast.success(tr("Kodi i ri u dërgua në email"));
     }
     setResending(false);
   };
@@ -208,15 +208,15 @@ const Login = () => {
       });
 
       if (error || data?.error) {
-        toast.error(data?.error || tr("Wrong code"));
+        toast.error(data?.error || tr("Kod i gabuar"));
         setVerifying2FA(false);
         return;
       }
 
-      toast.success(tr("Verification successful!"));
+      toast.success(tr("Verifikimi u krye me sukses!"));
       navigate(postAuthTarget);
     } catch {
-      toast.error(tr("Verification error"));
+      toast.error(tr("Gabim gjatë verifikimit"));
     }
     setVerifying2FA(false);
   };
@@ -589,11 +589,11 @@ const Login = () => {
                     redirect_uri: oauthRedirect,
                   });
                   if (error) {
-                    toast.error(tr("Google login failed: ") + String(error));
+                    toast.error(tr("Hyrja me Google dështoi: ") + String(error));
                   }
                 } catch (err) {
                   console.error(tr("Google OAuth error:"), err);
-                  toast.error(tr("Could not connect to Google. Please try again."));
+                  toast.error(tr("Nuk u lidh me Google. Provo përsëri."));
                 }
               }}
             >
@@ -618,11 +618,11 @@ const Login = () => {
                     redirect_uri: oauthRedirect,
                   });
                   if (error) {
-                    toast.error(tr("Facebook login failed: ") + String(error));
+                    toast.error(tr("Hyrja me Facebook dështoi: ") + String(error));
                   }
                 } catch (err) {
                   console.error(tr("Facebook OAuth error:"), err);
-                  toast.error(tr("Could not connect to Facebook. Please try again."));
+                  toast.error(tr("Nuk u lidh me Facebook. Provo përsëri."));
                 }
               }}
             >
@@ -642,11 +642,11 @@ const Login = () => {
                     redirect_uri: oauthRedirect,
                   });
                   if (error) {
-                    toast.error(tr("Apple login failed: ") + String(error));
+                    toast.error(tr("Hyrja me Apple dështoi: ") + String(error));
                   }
                 } catch (err) {
                   console.error(tr("Apple OAuth error:"), err);
-                  toast.error(tr("Could not connect to Apple. Please try again."));
+                  toast.error(tr("Nuk u lidh me Apple. Provo përsëri."));
                 }
               }}
             >
