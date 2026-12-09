@@ -407,8 +407,32 @@ serve(async (req) => {
         // Delivery status updates
         for (const st of statuses) {
           if (!st?.id) continue;
+          const update: Record<string, unknown> = {
+            delivery_status: st.status,
+            updated_at: new Date().toISOString(),
+          };
+          // A failed delivery carries WhatsApp's reason (e.g. 131047 = 24h window
+          // closed). Keep the code and title so it can be diagnosed later; nothing
+          // else from the error object is stored.
+          if (st.status === "failed" && Array.isArray(st.errors) && st.errors.length > 0) {
+            const e = (st.errors[0] ?? {}) as Record<string, unknown>;
+            const { data: existing } = await sb.from("inbox_messages")
+              .select("metadata")
+              .eq("provider_message_id", st.id)
+              .eq("workspace_id", workspaceId)
+              .eq("channel_id", channel.id)
+              .maybeSingle();
+            const prior = ((existing as { metadata?: Record<string, unknown> } | null)?.metadata ?? {});
+            update.metadata = {
+              ...prior,
+              delivery_error: {
+                code: e.code ?? null,
+                title: String(e.title ?? e.message ?? "").slice(0, 200),
+              },
+            };
+          }
           const { error: statusError } = await sb.from("inbox_messages")
-            .update({ delivery_status: st.status, updated_at: new Date().toISOString() })
+            .update(update)
             .eq("provider_message_id", st.id)
             .eq("workspace_id", workspaceId)
             .eq("channel_id", channel.id);

@@ -114,6 +114,55 @@ async function completeJob(sb: SupabaseClient, job: Job, outcome: Outcome): Prom
 
   const { error } = await sb.rpc("ai_reply_complete_job", params);
   if (error) console.error("[inbound-ai-reply] complete failed:", job.id, error.code ?? "unknown");
+  else if (outcome.kind === "retry") await escalateIfExhausted(sb, job, outcome.error);
+}
+
+// When the RPC has just turned a retry into a permanent failure (attempts used
+// up), the customer is left without a reply and nobody would know. Record it in
+// dead_letter_queue and tell the workspace owner. The row uses status 'failed',
+// which dead-letter-retry never picks up (it only reads 'pending'), so this
+// cannot re-enqueue anything. The customer's text is not copied anywhere.
+async function escalateIfExhausted(sb: SupabaseClient, job: Job, error: string): Promise<void> {
+  try {
+    const { data } = await sb.from("ai_reply_jobs").select("status").eq("id", job.id).maybeSingle();
+    if ((data as { status?: string } | null)?.status !== "failed") return;
+
+    const now = new Date().toISOString();
+    const { error: dlqError } = await sb.from("dead_letter_queue").insert({
+      job_type: "ai_reply",
+      original_queue: "ai_reply_jobs",
+      payload: {
+        ai_reply_job_id: job.id,
+        inbox_message_id: job.inbox_message_id,
+        channel_type: job.channel_type,
+        thread_id: job.thread_id,
+      },
+      error_message: error.slice(0, 400),
+      retry_count: job.max_attempts,
+      max_retries: job.max_attempts,
+      failed_at: now,
+      status: "failed",
+      escalated: true,
+      escalated_at: now,
+    } as never);
+    if (dlqError) console.error("[inbound-ai-reply] dlq insert failed:", job.id, dlqError.code ?? "unknown");
+
+    if (job.user_id) {
+      const { error: notifError } = await sb.from("business_notifications").insert({
+        user_id: job.user_id,
+        workspace_id: job.workspace_id,
+        notification_type: "system",
+        category: "alert",
+        title: "AI nuk iu përgjigj një klienti",
+        message: `AI nuk arriti t'i përgjigjet një mesazhi në ${job.channel_type} pas ${job.max_attempts} tentativash. Hape Inbox-in dhe përgjigju vetë.`,
+        metadata: { ai_reply_job_id: job.id, inbox_message_id: job.inbox_message_id, channel_type: job.channel_type },
+        action_url: "/inbox",
+      } as never);
+      if (notifError) console.error("[inbound-ai-reply] notify failed:", job.id, notifError.code ?? "unknown");
+    }
+  } catch (e) {
+    console.error("[inbound-ai-reply] escalate threw:", job.id, e instanceof Error ? e.message : "unknown");
+  }
 }
 
 // ── Recipient resolution ────────────────────────────────────────────────────
