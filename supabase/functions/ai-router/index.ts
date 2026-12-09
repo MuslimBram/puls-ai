@@ -39,9 +39,13 @@ const json = (b: unknown, s = 200) =>
 const PROVIDERS = {
   // Cheap & fast — 80% of traffic
   GROQ_LLAMA8B: {
-    name: "Groq Llama 3.1 8B", costIn: 0.05, costOut: 0.08,
+    // llama-3.1-8b-instant was shut down by Groq on 2026-08-16; the documented
+    // replacement is openai/gpt-oss-20b. modelEnvOverride lets the next Groq
+    // model rotation be handled by a secret change instead of a redeploy.
+    name: "Groq GPT-OSS 20B", costIn: 0.05, costOut: 0.08,
     endpoint: "https://api.groq.com/openai/v1/chat/completions",
-    model: "llama-3.1-8b-instant", keyEnv: "GROQ_API_KEY", type: "openai_compat",
+    model: "openai/gpt-oss-20b", keyEnv: "GROQ_API_KEY",
+    modelEnvOverride: "GROQ_MODEL_SMALL", type: "openai_compat",
   },
   LOVABLE_FLASH: {
     name: "Lovable AI Gateway", costIn: 0, costOut: 0,
@@ -70,9 +74,13 @@ const PROVIDERS = {
     model: "gpt-4o-mini", keyEnv: "OPENAI_API_KEY", type: "openai_compat",
   },
   GEMINI_FLASH: {
-    name: "Gemini 2.5 Flash Lite", costIn: 0.10, costOut: 0.40,
+    // gemini-2.5-flash-lite returns 404 "no longer available" on the Gemini API;
+    // gemini-3.5-flash-lite is the current Flash-Lite id. GEMINI_MODEL lets the
+    // next rotation be a secret change instead of a redeploy.
+    name: "Gemini 3.5 Flash Lite", costIn: 0.10, costOut: 0.40,
     endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-    model: "gemini-2.5-flash-lite", keyEnv: "GEMINI_API_KEY", type: "openai_compat",
+    model: "gemini-3.5-flash-lite", keyEnv: "GEMINI_API_KEY",
+    modelEnvOverride: "GEMINI_MODEL", type: "openai_compat",
   },
   DEEPSEEK_PRO: {
     name: "DeepSeek V4 Pro", costIn: 0.435, costOut: 0.87,
@@ -83,7 +91,10 @@ const PROVIDERS = {
   CLAUDE_SONNET: {
     name: "Claude Sonnet 4.6", costIn: 3.00, costOut: 15.00,
     endpoint: "https://api.anthropic.com/v1/messages",
-    model: "claude-sonnet-4-20250514", keyEnv: "ANTHROPIC_API_KEY", type: "anthropic",
+    // claude-sonnet-4-20250514 was retired on 2026-06-15. The registry `name`
+    // already described Sonnet 4.6 — only the model id had not been updated.
+    model: "claude-sonnet-4-6", keyEnv: "ANTHROPIC_API_KEY",
+    modelEnvOverride: "ANTHROPIC_MODEL", type: "anthropic",
   },
   GPT4O: {
     name: "GPT-4o", costIn: 2.50, costOut: 15.00,
@@ -96,9 +107,12 @@ const PROVIDERS = {
     model: "sonar-pro", keyEnv: "PERPLEXITY_API_KEY", type: "openai_compat",
   },
   GROQ_LLAMA70B: {
-    name: "Groq Llama 3.3 70B", costIn: 0.59, costOut: 0.79,
+    // llama-3.3-70b-versatile was shut down by Groq on 2026-08-16; the
+    // documented replacement is openai/gpt-oss-120b.
+    name: "Groq GPT-OSS 120B", costIn: 0.59, costOut: 0.79,
     endpoint: "https://api.groq.com/openai/v1/chat/completions",
-    model: "llama-3.3-70b-versatile", keyEnv: "GROQ_API_KEY", type: "openai_compat",
+    model: "openai/gpt-oss-120b", keyEnv: "GROQ_API_KEY",
+    modelEnvOverride: "GROQ_MODEL_LARGE", type: "openai_compat",
   },
   // ── Kimi / Moonshot ──────────────────────────────────────────────────────
   KIMI: {
@@ -325,14 +339,46 @@ async function callProvider(
     timeoutMs?: number;
   };
 
-  const apiKey = apiKeys[p.keyEnv]
-    ?? Deno.env.get(p.keyEnv)
-    ?? (p.keyEnvFallback ? Deno.env.get(p.keyEnvFallback) : undefined);
-  if (!apiKey) {
+  // Every configured key for this provider, in order: the provider's own
+  // secret, its fallback, then the LEAH_<NAME>_CODE_API_KEY copy LEAH uses.
+  // A key that is rejected (401/402/403 or no credit) moves on to the next one.
+  const leahEnv = `LEAH_${p.keyEnv.replace(/_API_(KEY|TOKEN)$/, "")}_CODE_API_KEY`;
+  const keys = [...new Set([
+    apiKeys[p.keyEnv],
+    Deno.env.get(p.keyEnv),
+    p.keyEnvFallback ? Deno.env.get(p.keyEnvFallback) : undefined,
+    Deno.env.get(leahEnv),
+  ].map((k) => k?.trim() ?? "").filter(Boolean))];
+  if (!keys.length) {
     // Missing key = AUTH_OR_CONFIG_FAILURE — eligible for failover to next provider
     throw new Error(`${p.name}: permanent_failure (auth) API key not configured: ${p.keyEnv}`);
   }
+  let lastKeyError: unknown;
+  for (const apiKey of keys) {
+    try {
+      return await callProviderWithKey(p, providerKey, apiKey, messages, systemPrompt, maxTokens);
+    } catch (e) {
+      lastKeyError = e;
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/\((401|402|403)\)/.test(msg)) throw e;
+    }
+  }
+  throw lastKeyError;
+}
 
+async function callProviderWithKey(
+  p: typeof PROVIDERS[ProviderKey] & {
+    keyEnvFallback?: string;
+    modelEnvOverride?: string;
+    endpointEnvOverride?: string;
+    timeoutMs?: number;
+  },
+  providerKey: ProviderKey,
+  apiKey: string,
+  messages: Array<{ role: string; content: string }>,
+  systemPrompt: string,
+  maxTokens: number,
+): Promise<{ text: string; tokensIn: number; tokensOut: number; modelUsed?: string }> {
   const model = p.modelEnvOverride ? (Deno.env.get(p.modelEnvOverride) ?? p.model) : p.model;
   const endpoint = (p.endpointEnvOverride ? Deno.env.get(p.endpointEnvOverride) : null) ?? p.endpoint;
   const timeoutMs = p.timeoutMs ?? 25_000;
@@ -407,7 +453,11 @@ async function callWithRetry(
         throw lastErr;
       }
       // Permanent failure — propagate immediately (no retry, no further chain for malformed)
-      if (msg.includes("permanent_failure") || msg.includes("UNSUPPORTED_REQUEST")) throw e instanceof Error ? e : new Error(msg);
+      if (
+        msg.includes("permanent_failure") ||
+        msg.includes("UNSUPPORTED_REQUEST") ||
+        msg.includes("model_or_endpoint_not_found")
+      ) throw e instanceof Error ? e : new Error(msg);
       lastErr = e instanceof Error ? e : new Error(msg);
       if (attempt < maxRetries) {
         // Honor Retry-After when available
@@ -429,8 +479,19 @@ async function parseProviderResponse(
 ): Promise<{ text: string; tokensIn: number; tokensOut: number; modelUsed?: string }> {
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
+    // Some providers (Anthropic) answer an empty balance with 400. That is the
+    // account, not the request: report it as 402 so the chain moves on.
+    if (res.status === 400 && /credit balance|insufficient[_ ](quota|balance|credit)|billing|payment required|quota/i.test(errText)) {
+      throw new Error(`${providerName}: permanent_failure (402) quota_exhausted`);
+    }
     if (res.status === 400 || res.status === 401 || res.status === 402 || res.status === 403) {
       throw new Error(`${providerName}: permanent_failure (${res.status})`);
+    }
+    // A model id this provider no longer serves (or a wrong route/method) is a
+    // per-provider configuration fault. Do NOT retry the same provider — the
+    // model will not reappear — but DO let the chain move to the next candidate.
+    if (res.status === 404 || res.status === 405 || res.status === 501) {
+      throw new Error(`${providerName}: model_or_endpoint_not_found (${res.status})`);
     }
     if (res.status === 429) {
       const ra = res.headers.get("Retry-After");
@@ -698,7 +759,7 @@ serve(async (req: Request): Promise<Response> => {
       const resetAt = sub.ai_replies_reset_at ? new Date(sub.ai_replies_reset_at).toDateString() : null;
       const newDay = resetAt !== today;
       const effectiveUsed = newDay ? 0 : (sub.ai_replies_today ?? 0);
-      if (effectiveUsed >= dailyLimit) {
+      if (dailyLimit >= 0 && effectiveUsed >= dailyLimit) {
         return json({
           error: "Daily AI reply limit reached. Upgrade for more AI replies.",
           limit: dailyLimit, current: effectiveUsed, allowed: false,
