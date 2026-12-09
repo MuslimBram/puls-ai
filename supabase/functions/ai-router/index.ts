@@ -67,6 +67,20 @@ const PROVIDERS = {
     endpoint: "https://api.x.ai/v1/chat/completions",
     model: "grok-3-fast", keyEnv: "GROK_API_KEY", type: "openai_compat",
   },
+  // Reserve providers: appended AFTER every chain and used only when the
+  // earlier candidates fail. Skipped quietly when their secret is not set.
+  CEREBRAS_RESERVE: {
+    name: "Cerebras (reserve)", costIn: 0.35, costOut: 0.75,
+    endpoint: "https://api.cerebras.ai/v1/chat/completions",
+    model: "gpt-oss-120b", keyEnv: "CEREBRAS_API_KEY",
+    modelEnvOverride: "CEREBRAS_MODEL", type: "openai_compat",
+  },
+  OPENROUTER_RESERVE: {
+    name: "OpenRouter (reserve)", costIn: 0.60, costOut: 0.90,
+    endpoint: "https://openrouter.ai/api/v1/chat/completions",
+    model: "meta-llama/llama-3.3-70b-instruct", keyEnv: "OPENROUTER_API_KEY",
+    modelEnvOverride: "OPENROUTER_MODEL", type: "openai_compat",
+  },
   // Mid-tier — 15% of traffic
   GPT_MINI: {
     name: "GPT-4o-mini", costIn: 0.15, costOut: 0.60,
@@ -182,6 +196,24 @@ function normalizeTaskType(taskType?: string): TaskType | null {
 // Ordering: primary (best capability fit) → capable alternatives → cheap safety nets.
 // No provider appears twice in any chain.
 type ProviderKey = keyof typeof PROVIDERS;
+
+// Reserve candidates, tried in this order after the task chain is exhausted.
+// A reserve is only added when its API key is configured, so a missing secret
+// changes nothing. They are paid-class: the daily paid budget still applies.
+const RESERVE_PROVIDERS: readonly ProviderKey[] = ["CEREBRAS_RESERVE", "OPENROUTER_RESERVE", "GROK_FAST"];
+
+function providerHasKey(key: ProviderKey): boolean {
+  const p = PROVIDERS[key] as { keyEnv: string; keyEnvFallback?: string };
+  const leahEnv = `LEAH_${p.keyEnv.replace(/_API_(KEY|TOKEN)$/, "")}_CODE_API_KEY`;
+  return [p.keyEnv, p.keyEnvFallback, leahEnv].some((n) => !!(n && Deno.env.get(n)?.trim()));
+}
+
+/** Task chain capped at the budget, plus configured reserves not already present. */
+function buildCandidateChain(chain: readonly ProviderKey[]): ProviderKey[] {
+  const base = chain.slice(0, TOTAL_PROVIDER_BUDGET);
+  const reserves = RESERVE_PROVIDERS.filter((k) => !base.includes(k) && providerHasKey(k));
+  return [...base, ...reserves];
+}
 
 // Providers with a documented free allowance are always attempted before paid providers.
 // "free allowance" is intentionally not the same as zero cost: once an account is upgraded,
@@ -849,6 +881,7 @@ serve(async (req: Request): Promise<Response> => {
       openai: "GPT_MINI", gpt: "GPT_MINI", gpt4o: "GPT4O",
       perplexity: "PERPLEXITY",
       grok: "GROK_FAST",
+      cerebras: "CEREBRAS_RESERVE", openrouter: "OPENROUTER_RESERVE",
       zai: "ZAI", "z.ai": "ZAI", zhipu: "ZAI",
       replicate: "REPLICATE",
     };
@@ -971,7 +1004,7 @@ serve(async (req: Request): Promise<Response> => {
   // Cap chain to total provider budget, then skip providers that have an
   // authoritative future cooldown/quota window. If the health store is not
   // available yet, the helper returns an empty set and legacy routing remains.
-  const configuredChain = routeConfig.chain.slice(0, TOTAL_PROVIDER_BUDGET);
+  const configuredChain = buildCandidateChain(routeConfig.chain);
   // Preserve capability order within each class, but exhaust every free allowance first.
   const candidateChain = [
     ...configuredChain.filter((key) => FREE_ALLOWANCE_PROVIDERS.has(key)),
