@@ -22,6 +22,7 @@ import { PlanStatusCard } from "@/components/PlanStatusCard";
 import { RetentionHealthCard } from "@/components/RetentionHealthCard";
 import { RevenueOpportunities } from "@/components/RevenueOpportunities";
 import { GrowthProgressIndicator } from "@/components/GrowthProgressIndicator";
+import { AttentionPanel, BusinessHeader, KpiRow, useDashboardKpis, type PeriodDays } from "@/components/dashboard/BusinessCommandCenter";
 import { SafeRender } from "@/components/SafeRender";
 import { RoleDashboardWidgets } from "@/components/RoleDashboardWidgets";
 import { IndustryPackWidgets } from "@/components/dashboard/IndustryPackWidgets";
@@ -34,11 +35,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { Button } from "@/components/ui/button";
 import {
-  MessageSquare,
-  Users,
   Building2,
-  TrendingUp,
-  Inbox,
   Target,
   Zap,
 } from "lucide-react";
@@ -164,6 +161,9 @@ const Dashboard = () => {
     enabled: !!profile?.user_id,
   });
 
+  const [days, setDays] = useState<PeriodDays>(30);
+  const { data: kpis, isLoading: kpisLoading } = useDashboardKpis(profile?.user_id, days);
+
   const { data: automationCount } = useQuery({
     queryKey: ["automation-count", profile?.user_id],
     queryFn: async () => {
@@ -181,13 +181,10 @@ const Dashboard = () => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recentLeads = leads?.slice(0, 5) ?? [];
-  const thisWeek = (leads ?? []).filter((l) => {
-    try {
-      const d = new Date(l.message_date);
-      return Date.now() - d.getTime() < 7 * 24 * 60 * 60 * 1000;
-    } catch { return false; }
-  }).length;
   const unreadCount = unreadTotal ?? (messages ?? []).filter((m) => m.is_unread).length;
+  const activeChannelCount = (channels ?? []).filter((c) => c.is_enabled).length;
+  // Faza e konfigurimit: checklist-a shfaqen vetëm derisa biznesi të ketë kanal aktiv dhe njohuri të mësuara.
+  const setupDone = knowledgeCount !== undefined && activeChannelCount > 0 && knowledgeCount > 0;
   const hasTelegram = (channels ?? []).some((c) => c.channel_type === "telegram" && c.is_enabled);
 
   if (!showBusinessDashboard) {
@@ -320,17 +317,40 @@ const Dashboard = () => {
             <SafeRender label="Trial Extended Banner">
               <TrialExtendedBanner />
             </SafeRender>
-            <SafeRender label="Activation Checklist">
-              <ActivationChecklist />
-            </SafeRender>
-            <SafeRender label="Walkthrough Video">
-              <WalkthroughVideo />
-            </SafeRender>
-            <SafeRender label="Onboarding Wizard">
-              <OnboardingWizard />
-            </SafeRender>
+            {!setupDone && (
+              <>
+                <SafeRender label="Activation Checklist">
+                  <ActivationChecklist />
+                </SafeRender>
+                <SafeRender label="Walkthrough Video">
+                  <WalkthroughVideo />
+                </SafeRender>
+                <SafeRender label="Onboarding Wizard">
+                  <OnboardingWizard />
+                </SafeRender>
+              </>
+            )}
           </>
         )}
+
+        <BusinessHeader
+          name={profile?.business_name || tr("My business")}
+          industry={profile?.industry}
+          days={days}
+          onDays={setDays}
+          attention={(channels ?? []).filter((c: any) => c.is_enabled && (c.reconnect_required || c.connection_status === "disconnected" || c.connection_status === "error" || c.last_error)).length}
+        />
+
+        <AttentionPanel channels={(channels ?? []) as any} />
+
+        <KpiRow
+          days={days}
+          kpis={kpis}
+          loading={kpisLoading}
+          unread={unreadCount}
+          activeChannels={activeChannelCount}
+          totalChannels={(channels ?? []).length}
+        />
 
         <QuickActions />
 
@@ -338,52 +358,9 @@ const Dashboard = () => {
           <GrowthAssistant />
         </SafeRender>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardContent className="flex items-center gap-3 pt-6">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                <Users className="h-5 w-5 text-primary" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-foreground">{(leads ?? []).length}</p>
-                <p className="text-xs text-muted-foreground">{tr("Total Leads")}</p>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-center gap-3 pt-6">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent/10">
-                <TrendingUp className="h-5 w-5 text-accent" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-foreground">{thisWeek}</p>
-                <p className="text-xs text-muted-foreground">{tr("This Week")}</p>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-center gap-3 pt-6">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-secondary">
-                <Inbox className="h-5 w-5 text-secondary-foreground" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-foreground">{unreadCount}</p>
-                <p className="text-xs text-muted-foreground">{tr("Unread")}</p>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-center gap-3 pt-6">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-destructive/10">
-                <MessageSquare className="h-5 w-5 text-destructive" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-foreground">{(channels ?? []).length}</p>
-                <p className="text-xs text-muted-foreground">{tr("Channels")}</p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+        <SafeRender label="Revenue Opportunities">
+          <RevenueOpportunities />
+        </SafeRender>
 
         <div className="grid gap-4 lg:grid-cols-2">
           <SafeRender label="Pending Actions">
@@ -404,16 +381,18 @@ const Dashboard = () => {
         </div>
 
         {/* Plan Status + Health + Growth Progress */}
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className={`grid gap-4 ${setupDone ? "lg:grid-cols-2" : "lg:grid-cols-3"}`}>
           <SafeRender label="Plan Status">
             <PlanStatusCard />
           </SafeRender>
           <SafeRender label="Retention Health">
             <RetentionHealthCard />
           </SafeRender>
-          <SafeRender label="Growth Progress">
-            <GrowthProgressIndicator />
-          </SafeRender>
+          {!setupDone && (
+            <SafeRender label="Growth Progress">
+              <GrowthProgressIndicator />
+            </SafeRender>
+          )}
         </div>
 
         {/* Role-specific widgets */}
@@ -430,11 +409,6 @@ const Dashboard = () => {
         {/* Portfolio & Withdrawal */}
         <SafeRender label="Withdrawal Panel">
           <WithdrawalRequestPanel />
-        </SafeRender>
-
-        {/* Revenue Opportunities */}
-        <SafeRender label="Revenue Opportunities">
-          <RevenueOpportunities />
         </SafeRender>
 
         {/* Usage & Plan */}
