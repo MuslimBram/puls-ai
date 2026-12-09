@@ -148,6 +148,20 @@ const Dashboard = () => {
     enabled: !!profile?.user_id,
   });
 
+  const { data: monthLeads } = useQuery({
+    queryKey: ["month-leads-count", profile?.user_id],
+    queryFn: async () => {
+      const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
+      const { count } = await supabase
+        .from("leads")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", profile!.user_id)
+        .gte("created_at", monthStart);
+      return count ?? 0;
+    },
+    enabled: !!profile?.user_id,
+  });
+
   const { data: unreadTotal } = useQuery({
     queryKey: ["unread-count", profile?.user_id],
     queryFn: async () => {
@@ -299,7 +313,7 @@ const Dashboard = () => {
     );
   }
 
-  const leadsUsage = checkLimit("leadsPerMonth", subscription?.leads_used ?? (leads ?? []).length);
+  const leadsUsage = checkLimit("leadsPerMonth", Math.max(subscription?.leads_used ?? 0, monthLeads ?? 0));
   const channelsUsage = checkLimit("channels", (channels ?? []).length);
   const keywordsUsage = checkLimit("keywords", (keywords ?? []).length);
 
