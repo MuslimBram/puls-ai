@@ -151,6 +151,19 @@ const Dashboard = () => {
     enabled: !!profile?.user_id,
   });
 
+  const { data: unreadTotal } = useQuery({
+    queryKey: ["unread-count", profile?.user_id],
+    queryFn: async () => {
+      const { count } = await supabase
+        .from("inbox_messages")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", profile!.user_id)
+        .eq("is_unread", true);
+      return count ?? 0;
+    },
+    enabled: !!profile?.user_id,
+  });
+
   const { data: automationCount } = useQuery({
     queryKey: ["automation-count", profile?.user_id],
     queryFn: async () => {
@@ -174,7 +187,7 @@ const Dashboard = () => {
       return Date.now() - d.getTime() < 7 * 24 * 60 * 60 * 1000;
     } catch { return false; }
   }).length;
-  const unreadCount = (messages ?? []).filter((m) => m.is_unread).length;
+  const unreadCount = unreadTotal ?? (messages ?? []).filter((m) => m.is_unread).length;
   const hasTelegram = (channels ?? []).some((c) => c.channel_type === "telegram" && c.is_enabled);
 
   if (!showBusinessDashboard) {

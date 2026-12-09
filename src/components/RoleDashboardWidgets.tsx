@@ -66,7 +66,7 @@ const BusinessDashboardWidget = () => {
 };
 
 // ─── Freelancer / Partner Dashboard ───
-const FreelancerDashboardWidget = () => {
+const FreelancerDashboardWidget = ({ hideWhenEmpty = false }: { hideWhenEmpty?: boolean }) => {
   const { data: partner } = usePartnerAccount();
   const { data: wallet } = usePartnerWallet(partner?.id ?? null);
   const { data: referrals } = usePartnerReferrals(partner?.id ?? null);
@@ -74,6 +74,7 @@ const FreelancerDashboardWidget = () => {
   const { data: transactions = [] } = useWalletTransactions(partner?.id ?? null);
 
   if (!partner) {
+    if (hideWhenEmpty) return null;
     return (
       <Card>
         <CardContent className="py-8 text-center">
@@ -257,7 +258,7 @@ export const RoleDashboardWidgets = () => {
   return (
     <div className="space-y-4">
       {isBusinessOwner && <BusinessDashboardWidget />}
-      {(isFreelancer || isBusinessOwner) && <FreelancerDashboardWidget />}
+      {(isFreelancer || isBusinessOwner) && <FreelancerDashboardWidget hideWhenEmpty={!isFreelancer} />}
       {isFreelancer && <FreelancerBusinessPurchase isFreelancer={isFreelancer} />}
       {isAdmin && <AdminDashboardWidget />}
     </div>

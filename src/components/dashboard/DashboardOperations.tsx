@@ -297,10 +297,17 @@ export const DealsSnapshotCard = () => {
 
   const open = data?.deals ?? [];
   const currency = open[0]?.currency ?? "EUR";
-  const openValue = open.reduce((s, d) => s + Number(d.deal_value ?? 0), 0);
+  const openValue = open
+    .filter((d) => (d.currency ?? currency) === currency)
+    .reduce((s, d) => s + Number(d.deal_value ?? 0), 0);
+  const startOfToday = new Date(new Date().setHours(0, 0, 0, 0));
   const weekEnd = addDays(new Date(), 7);
   const closingSoon = open
-    .filter((d) => d.expected_close_date && new Date(d.expected_close_date) <= weekEnd)
+    .filter((d) => {
+      if (!d.expected_close_date) return false;
+      const due = new Date(d.expected_close_date);
+      return due >= startOfToday && due <= weekEnd;
+    })
     .sort((a, b) => String(a.expected_close_date).localeCompare(String(b.expected_close_date)))
     .slice(0, 3);
 
