@@ -31,6 +31,9 @@ const schema = z.object({
   main_services: z.string().max(1000).optional().default(""),
   ai_tone: z.string().default("professional"),
   language: z.string().default("en"),
+  maps_url: z.string().max(500).optional().default(""),
+  contact_email: z.string().max(200).optional().default(""),
+  social_links_text: z.string().max(2000).optional().default(""),
 });
 
 const BusinessProfile = () => {
@@ -88,18 +91,19 @@ const BusinessProfile = () => {
   const { data: socialChannelCount = 0 } = useQuery({
     queryKey: ["social-channel-count", currentWorkspace?.id],
     queryFn: async () => {
-      const { count, error } = await (supabase
-        .from("channel_registry") as any)
-        .select("*", { count: "exact", head: true })
+      // channel_registry is the global catalogue (no workspace_id); connected channels live in `channels`.
+      const { count, error } = await supabase
+        .from("channels")
+        .select("id", { count: "exact", head: true })
         .eq("workspace_id", currentWorkspace!.id)
-        .eq("is_active", true);
+        .eq("connection_status", "connected");
       if (error) return 0;
       return count ?? 0;
     },
     enabled: !!currentWorkspace?.id,
   });
 
-  const form = useForm<BusinessProfileData>({
+  const form = useForm<any>({
     resolver: zodResolver(schema),
     defaultValues: {
       business_name: "",
@@ -110,6 +114,9 @@ const BusinessProfile = () => {
       main_services: "",
       ai_tone: "professional",
       language: "en",
+      maps_url: "",
+      contact_email: "",
+      social_links_text: "",
     },
   });
 
@@ -124,11 +131,22 @@ const BusinessProfile = () => {
         main_services: profile.main_services || "",
         ai_tone: profile.ai_tone || "professional",
         language: profile.language || "en",
+        maps_url: (profile as any).maps_url || "",
+        contact_email: (profile as any).contact_email || "",
+        social_links_text: (Array.isArray((profile as any).social_links) ? (profile as any).social_links : []).join("\n"),
       });
     }
   }, [profile, form]);
 
-  const onSubmit = (values: BusinessProfileData) => upsert.mutate(values);
+  const onSubmit = (values: any) => {
+    const { social_links_text, ...rest } = values;
+    const social_links = String(social_links_text || "")
+      .split(/[\n,]+/)
+      .map((x: string) => x.trim())
+      .filter(Boolean)
+      .slice(0, 20);
+    upsert.mutate({ ...rest, social_links } as BusinessProfileData);
+  };
 
   const aiSuggest = async (fieldId: string, prompt: string, setter: (v: string) => void) => {
     setAiField(fieldId);
@@ -345,6 +363,36 @@ const BusinessProfile = () => {
                 <div className="sr-only" aria-live="polite">
                   AI tone: {form.watch("ai_tone")}. AI language: {form.watch("language")}.
                 </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Maps address &amp; social profiles</CardTitle>
+                <CardDescription>Your Google Maps address, contact email and social profile links help us recognise a business that was already registered through another referral link.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <FormField control={form.control} name="maps_url" render={({ field }) => (
+                  <FormItem>
+                    <label className="text-sm font-medium">Google Maps link</label>
+                    <FormControl><Input placeholder="https://maps.google.com/..." {...field} /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="contact_email" render={({ field }) => (
+                  <FormItem>
+                    <label className="text-sm font-medium">Business contact email</label>
+                    <FormControl><Input type="email" placeholder="info@yourbusiness.com" {...field} /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="social_links_text" render={({ field }) => (
+                  <FormItem>
+                    <label className="text-sm font-medium">Social profile links (one per line)</label>
+                    <FormControl><Textarea rows={3} placeholder={"https://instagram.com/yourbusiness\nhttps://facebook.com/yourbusiness"} {...field} /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
               </CardContent>
             </Card>
 

@@ -1,5 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { COMMISSION_POLICY } from "@/config/commissionPolicy";
+import { trNow } from "@/lib/uiSq";
 import { FreelancerBusinessPurchase } from "@/components/FreelancerBusinessPurchase";
 import { Badge } from "@/components/ui/badge";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
@@ -25,20 +25,20 @@ const BusinessDashboardWidget = () => {
       <CardHeader className="pb-2">
         <CardTitle className="text-base flex items-center gap-2">
           <Building2 className="h-4 w-4 text-primary" />
-          Your Plan & Billing
+          {trNow("Your Plan & Billing")}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <div className="rounded-lg border border-border p-3 text-center">
             <p className="text-lg font-bold text-foreground">{plan?.name ?? "—"}</p>
-            <p className="text-xs text-muted-foreground">Current plan</p>
+            <p className="text-xs text-muted-foreground">{trNow("Current plan")}</p>
           </div>
           <div className="rounded-lg border border-border p-3 text-center">
             <p className="text-lg font-bold text-primary">
               {formatALL(plan?.monthlyPrice ?? 0)}/mo
             </p>
-            <p className="text-xs text-muted-foreground">Monthly price</p>
+            <p className="text-xs text-muted-foreground">{trNow("Monthly price")}</p>
           </div>
         </div>
 
@@ -46,12 +46,12 @@ const BusinessDashboardWidget = () => {
           <div className="flex items-center gap-2 rounded-lg bg-primary/5 p-3">
             <Gift className="h-4 w-4 text-primary" />
             <div>
-              <p className="text-sm font-medium text-foreground">Referral attribution active</p>
+              <p className="text-sm font-medium text-foreground">{trNow("Referral attribution active")}</p>
               <p className="text-xs text-muted-foreground">
-                Any applicable referral benefit follows the active billing and referral terms for this workspace.
+                {trNow("Any applicable referral benefit follows the active billing and referral terms for this workspace.")}
               </p>
             </div>
-            <Badge variant="default" className="ml-auto">Active</Badge>
+            <Badge variant="default" className="ml-auto">{trNow("Active")}</Badge>
           </div>
         )}
 
@@ -66,7 +66,7 @@ const BusinessDashboardWidget = () => {
 };
 
 // ─── Freelancer / Partner Dashboard ───
-const FreelancerDashboardWidget = () => {
+const FreelancerDashboardWidget = ({ hideWhenEmpty = false }: { hideWhenEmpty?: boolean }) => {
   const { data: partner } = usePartnerAccount();
   const { data: wallet } = usePartnerWallet(partner?.id ?? null);
   const { data: referrals } = usePartnerReferrals(partner?.id ?? null);
@@ -74,25 +74,25 @@ const FreelancerDashboardWidget = () => {
   const { data: transactions = [] } = useWalletTransactions(partner?.id ?? null);
 
   if (!partner) {
+    if (hideWhenEmpty) return null;
     return (
       <Card>
         <CardContent className="py-8 text-center">
           <Briefcase className="h-8 w-8 mx-auto text-muted-foreground/40 mb-2" />
-          <p className="text-sm text-muted-foreground">No active partner/freelancer account</p>
+          <p className="text-sm text-muted-foreground">{trNow("No active partner/freelancer account")}</p>
         </CardContent>
       </Card>
     );
   }
 
-  const isAmbassador = (partner as { partner_program?: string }).partner_program === "ambassador";
-  const commissionRateLabel = isAmbassador
-    ? `${COMMISSION_POLICY.ambassador.lifetimeRecurringPercent}% lifetime + ${COMMISSION_POLICY.ambassador.firstPaymentBonusPercent}% first-payment bonus`
-    : `${COMMISSION_POLICY.freelancer.firstPaymentReferralPercent}% first payment`;
+  const commissionRateLabel = Number(partner.commission_rate) > 0
+    ? `${Number(partner.commission_rate)}%`
+    : "Per account terms";
 
   const copyReferralCode = () => {
     if (partner.referral_code) {
       navigator.clipboard.writeText(partner.referral_code);
-      toast.success("Referral code copied!");
+      toast.success(trNow("Referral code copied!"));
     }
   };
 
@@ -102,31 +102,31 @@ const FreelancerDashboardWidget = () => {
         <CardHeader className="pb-2">
           <CardTitle className="text-base flex items-center gap-2">
             <Briefcase className="h-4 w-4 text-primary" />
-            Freelancer Dashboard
+            {trNow("Freelancer Dashboard")}
           </CardTitle>
-          <CardDescription>Your earnings and referrals</CardDescription>
+          <CardDescription>{trNow("Your earnings and referrals")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="rounded-lg border border-border p-3 text-center">
               <Wallet className="h-4 w-4 mx-auto mb-1 text-primary" />
               <p className="text-lg font-bold text-foreground">{formatALL(wallet?.current_balance ?? 0)}</p>
-              <p className="text-xs text-muted-foreground">Balance</p>
+              <p className="text-xs text-muted-foreground">{trNow("Balance")}</p>
             </div>
             <div className="rounded-lg border border-border p-3 text-center">
               <TrendingUp className="h-4 w-4 mx-auto mb-1 text-primary" />
               <p className="text-lg font-bold text-primary">{formatALL(wallet?.lifetime_earnings ?? 0)}</p>
-              <p className="text-xs text-muted-foreground">Total earned</p>
+              <p className="text-xs text-muted-foreground">{trNow("Total earned")}</p>
             </div>
             <div className="rounded-lg border border-border p-3 text-center">
               <Users className="h-4 w-4 mx-auto mb-1 text-primary" />
               <p className="text-lg font-bold text-foreground">{referrals?.totalReferrals ?? 0}</p>
-              <p className="text-xs text-muted-foreground">Referred businesses</p>
+              <p className="text-xs text-muted-foreground">{trNow("Referred businesses")}</p>
             </div>
             <div className="rounded-lg border border-border p-3 text-center">
               <Percent className="h-4 w-4 mx-auto mb-1 text-primary" />
               <p className="text-lg font-bold text-foreground">{commissionRateLabel}</p>
-              <p className="text-xs text-muted-foreground">Official commission policy</p>
+              <p className="text-xs text-muted-foreground">{trNow("Configured commission")}</p>
             </div>
           </div>
 
@@ -134,7 +134,7 @@ const FreelancerDashboardWidget = () => {
             <div className="flex items-center gap-2 rounded-lg bg-primary/5 p-3">
               <Gift className="h-4 w-4 text-primary shrink-0" />
               <div className="flex-1">
-                <p className="text-sm font-medium text-foreground">Your referral code</p>
+                <p className="text-sm font-medium text-foreground">{trNow("Your referral code")}</p>
                 <p className="text-xs text-muted-foreground font-mono">{partner.referral_code}</p>
               </div>
               <Button variant="outline" size="sm" onClick={copyReferralCode}>
@@ -145,14 +145,14 @@ const FreelancerDashboardWidget = () => {
 
           <div className="grid grid-cols-2 gap-3 text-sm">
             <div className="rounded-lg border border-border p-3">
-              <p className="text-muted-foreground text-xs">Partner commission</p>
+              <p className="text-muted-foreground text-xs">{trNow("Partner commission")}</p>
               <p className="font-bold text-foreground">{commissionRateLabel}</p>
-              <p className="text-xs text-muted-foreground mt-1">{isAmbassador ? "Paid on every successful payment of referred businesses; the bonus once, on the first payment" : "Paid once, on the first successful payment of each referred business"}</p>
+              <p className="text-xs text-muted-foreground mt-1">{trNow("Applied to eligible first-payment commissions under active partner terms")}</p>
             </div>
             <div className="rounded-lg border border-border p-3">
-              <p className="text-muted-foreground text-xs">Management earnings</p>
-              <p className="font-bold text-foreground">{isAmbassador ? "—" : `${COMMISSION_POLICY.freelancer.managementFeeSharePercent}% of collected fees`}</p>
-              <p className="text-xs text-muted-foreground mt-1">{isAmbassador ? "Ambassadors do not manage businesses" : "Only on management fees actually collected from businesses you actively manage"}</p>
+              <p className="text-muted-foreground text-xs">{trNow("Management earnings")}</p>
+              <p className="font-bold text-foreground">{trNow("Per approved relation")}</p>
+              <p className="text-xs text-muted-foreground mt-1">{trNow("Shown according to the active management relation and recorded transactions")}</p>
             </div>
           </div>
         </CardContent>
@@ -161,7 +161,7 @@ const FreelancerDashboardWidget = () => {
       {commissions.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Recent Commissions</CardTitle>
+            <CardTitle className="text-sm">{trNow("Recent Commissions")}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-2">
@@ -192,7 +192,7 @@ const FreelancerDashboardWidget = () => {
       {transactions.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Recent Transactions</CardTitle>
+            <CardTitle className="text-sm">{trNow("Recent Transactions")}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-1">
@@ -226,23 +226,23 @@ const AdminDashboardWidget = () => {
       <CardHeader className="pb-2">
         <CardTitle className="text-base flex items-center gap-2">
           <Shield className="h-4 w-4 text-primary" />
-          Admin / Owner Panel
+          {trNow("Admin / Owner Panel")}
         </CardTitle>
-        <CardDescription>Control the earnings ecosystem from the Admin page</CardDescription>
+        <CardDescription>{trNow("Control the earnings ecosystem from the Admin page")}</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-2 gap-3">
           <div className="rounded-lg border border-border p-3">
-            <p className="text-xs text-muted-foreground">Partner commission</p>
-            <p className="font-bold text-foreground">Account-configured</p>
+            <p className="text-xs text-muted-foreground">{trNow("Partner commission")}</p>
+            <p className="font-bold text-foreground">{trNow("Account-configured")}</p>
           </div>
           <div className="rounded-lg border border-border p-3">
-            <p className="text-xs text-muted-foreground">Business referral reward</p>
-            <p className="font-bold text-foreground">Referral-configured</p>
+            <p className="text-xs text-muted-foreground">{trNow("Business referral reward")}</p>
+            <p className="font-bold text-foreground">{trNow("Referral-configured")}</p>
           </div>
         </div>
         <p className="text-xs text-muted-foreground mt-3">
-          Go to Admin page to view subscriptions, referrals, commissions and approvals.
+          {trNow("Go to Admin page to view subscriptions, referrals, commissions and approvals.")}
         </p>
       </CardContent>
     </Card>
@@ -258,7 +258,7 @@ export const RoleDashboardWidgets = () => {
   return (
     <div className="space-y-4">
       {isBusinessOwner && <BusinessDashboardWidget />}
-      {(isFreelancer || isBusinessOwner) && <FreelancerDashboardWidget />}
+      {(isFreelancer || isBusinessOwner) && <FreelancerDashboardWidget hideWhenEmpty={!isFreelancer} />}
       {isFreelancer && <FreelancerBusinessPurchase isFreelancer={isFreelancer} />}
       {isAdmin && <AdminDashboardWidget />}
     </div>

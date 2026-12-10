@@ -9,6 +9,8 @@ import type { PricingComparisonSection } from "@/hooks/useMonetizationCatalog";
 import { cn } from "@/lib/utils";
 import { Check, ChevronDown, HelpCircle, Minus, X } from "lucide-react";
 import type { MonetizationPlan } from "./pricing-utils";
+import { useTranslation } from "react-i18next";
+import { isSqLang } from "@/lib/pricingSq";
 
 interface PricingComparisonProps {
   comparisonSections: PricingComparisonSection[];
@@ -26,6 +28,9 @@ const renderValue = (value: string | boolean) => {
 
 export const PricingComparison = ({ comparisonSections, currentPlanKey, planOrder, plansByKey }: PricingComparisonProps) => {
   const [showDetailedRows, setShowDetailedRows] = useState(false);
+  const { i18n } = useTranslation();
+  const sq = isSqLang(i18n.resolvedLanguage ?? i18n.language);
+  const L = (sqText: string, enText: string) => (sq ? sqText : enText);
 
   const defaultExpanded = useMemo(
     () => comparisonSections.filter((section) => section.defaultExpanded).map((section) => section.id),
@@ -37,14 +42,19 @@ export const PricingComparison = ({ comparisonSections, currentPlanKey, planOrde
       <CardHeader className="gap-4 border-b border-border/60 bg-muted/20">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div className="space-y-1">
-            <CardTitle className="text-2xl">Interactive plan comparison</CardTitle>
+            <CardTitle className="text-2xl">{L("Krahasimi i planeve", "Interactive plan comparison")}</CardTitle>
             <CardDescription>
-              Expand each section to inspect limits, entitlements, and feature access without losing mobile readability.
+              {L(
+                "Hapni çdo seksion për të parë kufijtë, përfitimet dhe veçoritë e secilit plan.",
+                "Expand each section to inspect limits, entitlements, and feature access without losing mobile readability.",
+              )}
             </CardDescription>
           </div>
 
           <Button variant="outline" onClick={() => setShowDetailedRows((value) => !value)}>
-            {showDetailedRows ? "Show highlighted rows only" : "Show all feature rows"}
+            {showDetailedRows
+              ? L("Shfaq vetëm veçoritë kryesore", "Show highlighted rows only")
+              : L("Shfaq të gjitha veçoritë", "Show all feature rows")}
             <ChevronDown className={cn("ml-2 h-4 w-4 transition-transform", showDetailedRows && "rotate-180")} />
           </Button>
         </div>
@@ -71,13 +81,13 @@ export const PricingComparison = ({ comparisonSections, currentPlanKey, planOrde
                   <div className="hidden overflow-x-auto md:block">
                     <div className="min-w-[860px]">
                       <div className="grid grid-cols-[minmax(240px,1.4fr)_repeat(4,minmax(120px,1fr))] border-y border-border/60 bg-muted/20 px-6 py-3 text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                        <div>Feature</div>
+                        <div>{L("Veçoria", "Feature")}</div>
                         {planOrder.map((planKey) => (
                           <div key={planKey} className="text-center">
                             <span>{plansByKey[planKey]?.name ?? planKey}</span>
                             {planKey === currentPlanKey ? (
                               <Badge variant="secondary" className="ml-2 align-middle text-[10px]">
-                                Current
+                                {L("Aktual", "Current")}
                               </Badge>
                             ) : null}
                           </div>
@@ -95,7 +105,7 @@ export const PricingComparison = ({ comparisonSections, currentPlanKey, planOrde
                               {row.featureTooltip ? (
                                 <Tooltip>
                                   <TooltipTrigger asChild>
-                                    <button aria-label="Help" type="button" className="text-muted-foreground transition-colors hover:text-foreground">
+                                    <button aria-label={L("Ndihmë", "Help")} type="button" className="text-muted-foreground transition-colors hover:text-foreground">
                                       <HelpCircle className="h-4 w-4" />
                                     </button>
                                   </TooltipTrigger>

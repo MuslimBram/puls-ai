@@ -199,6 +199,11 @@ function MobileNavLink({
       aria-current={isActive ? "page" : undefined}
     >
       {t(item.labelKey)}
+      {item.free && (
+        <Badge className="ml-1.5 h-4 bg-emerald-600 px-1 text-[10px] text-white hover:bg-emerald-600">
+          {t("badge.free", "Falas")}
+        </Badge>
+      )}
     </Link>
   );
 }

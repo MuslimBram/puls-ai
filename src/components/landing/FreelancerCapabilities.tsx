@@ -1,5 +1,4 @@
 import { Badge } from "@/components/ui/badge";
-import { COMMISSION_POLICY } from "@/config/commissionPolicy";
 import { Card, CardContent } from "@/components/ui/card";
 import { useScrollAnimation } from "@/hooks/useScrollAnimation";
 import {
@@ -14,9 +13,9 @@ const CAPABILITIES = [
     points: [
       "Bring businesses to the platform",
       "Use your unique referral link",
-      `Earn ${COMMISSION_POLICY.freelancer.firstPaymentReferralPercent}% of each referred business's first payment`,
+      "Earn recurring monthly commissions",
     ],
-    result: `Ambassadors earn ${COMMISSION_POLICY.ambassador.lifetimeRecurringPercent}% on every payment, for the customer's lifetime.`,
+    result: "Build passive income streams.",
   },
   {
     icon: Wrench,
@@ -26,7 +25,7 @@ const CAPABILITIES = [
       "Build automations & workflows",
       "Create campaigns & funnels",
     ],
-    result: `Referral commission + ${COMMISSION_POLICY.freelancer.managementFeeSharePercent}% of collected management fees.`,
+    result: "Commission + service fees = double income.",
   },
   {
     icon: Megaphone,

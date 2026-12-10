@@ -94,6 +94,7 @@ export function PublicSectionHeader({
   className,
   centered = false,
   id,
+  as: Heading = "h2",
 }: {
   eyebrow?: string;
   title: string;
@@ -101,6 +102,8 @@ export function PublicSectionHeader({
   className?: string;
   centered?: boolean;
   id?: string;
+  /** Use "h1" when this is the page's main heading. */
+  as?: "h1" | "h2";
 }) {
   return (
     <div className={cn("mb-10 space-y-3", centered && "text-center mx-auto max-w-2xl", className)}>
@@ -109,12 +112,12 @@ export function PublicSectionHeader({
           {eyebrow}
         </p>
       )}
-      <h2
+      <Heading
         id={id}
         className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl"
       >
         {title}
-      </h2>
+      </Heading>
       {description && (
         <p className="text-lg text-muted-foreground leading-relaxed">
           {description}

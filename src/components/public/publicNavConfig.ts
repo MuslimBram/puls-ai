@@ -18,6 +18,8 @@ export interface NavItem {
   comingSoon?: boolean;
   /** If true, renders a Beta badge */
   beta?: boolean;
+  /** If true, renders a small "Free" badge (the feature costs nothing) */
+  free?: boolean;
 }
 
 export interface NavGroup {
@@ -37,7 +39,7 @@ export const platformNavItems: NavItem[] = [
 
 /** Standalone top-level nav items */
 export const standaloneNavItems: NavItem[] = [
-  { labelKey: "nav.standalone.lidhjet", href: "/lidhjet-public" },
+  { labelKey: "nav.standalone.lidhjet", href: "/lidhjet-public", free: true },
   { labelKey: "nav.standalone.pricing", href: "/pricing" },
   { labelKey: "nav.standalone.security", href: "/security" },
 ];

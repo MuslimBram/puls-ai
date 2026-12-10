@@ -4,6 +4,7 @@ import { createAdminClient } from "../_shared/admin-client.ts";
 import { rejectWorkspaceInjection, resolveLeahSession } from "../_shared/leah-session.ts";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { generateProvider, listProviderModels, parseProviderId, ProviderKnownError, ProviderUnknownOutcomeError } from "../_shared/leah-provider-client.ts";
+import { errorCode as connectorErrorCode, openConnectorSession, type ConnectorRow } from "../_shared/leah-connector-tools.ts";
 
 const admin = createAdminClient();
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: false });
@@ -207,6 +208,53 @@ serve(async (req) => {
         if (stateError) throw stateError;
         return json(req, { ok: false, provider, model: binding.model, error: errorCode }, 502);
       }
+    }
+
+    // Workspace connectors (MCP servers) from the Plugins page. The credential
+    // goes straight to Vault and is never returned; only a hint like ••••abcd.
+    if (action === "connector.credential.save" || action === "connector.credential.remove" || action === "connector.test") {
+      await requireWorkspaceAdmin(session.userId, session.workspaceId);
+      const connectorId = typeof body.connector_id === "string" && /^[0-9a-f-]{36}$/i.test(body.connector_id) ? body.connector_id : null;
+      if (!connectorId) throw new Error("connector_id is required");
+
+      if (action === "connector.credential.save") {
+        const secret = typeof body.secret === "string" ? body.secret.trim() : "";
+        if (secret.length < 8 || secret.length > 8000) throw new Error("secret is required");
+        const { data, error } = await admin.rpc("leah_save_connector_credential", {
+          _workspace_id: session.workspaceId, _user_id: session.userId, _connector_id: connectorId, _secret_value: secret,
+        });
+        if (error) throw new Error(/^(Invalid connector credential|Connector not found|Connector does not use a credential)$/.test(error.message) ? error.message : "Could not save the connector credential");
+        return json(req, { hint: (data as Record<string, unknown> | null)?.hint ?? null });
+      }
+
+      if (action === "connector.credential.remove") {
+        const { error } = await admin.rpc("leah_remove_connector_credential", { _workspace_id: session.workspaceId, _user_id: session.userId, _connector_id: connectorId });
+        if (error) throw new Error("Could not remove the connector credential");
+        return json(req, { removed: true });
+      }
+
+      const { data: row, error } = await admin.from("leah_workspace_connectors")
+        .select("id, name, url, auth_type, secret_id, kind")
+        .eq("id", connectorId).eq("workspace_id", session.workspaceId).maybeSingle();
+      if (error) throw error;
+      if (!row || row.kind !== "mcp_server" || !row.url) throw new Error("Connector not found");
+      let ok = false;
+      let code: string | null = null;
+      let tools: Array<{ name: string; title: string | null; access: "read" | "write" }> = [];
+      try {
+        const mcp = await openConnectorSession(admin, session.workspaceId, session.userId, row as ConnectorRow);
+        try {
+          tools = (await mcp.listTools()).map((t) => ({ name: t.name, title: t.title, access: t.readOnly ? "read" : "write" }));
+          ok = true;
+        } finally { await mcp.close(); }
+      } catch (e) {
+        code = connectorErrorCode(e);
+      }
+      await admin.from("leah_workspace_connectors").update({
+        last_checked_at: new Date().toISOString(), last_check_status: ok ? "ok" : "failed",
+        last_check_error: code, tool_count: ok ? tools.length : null,
+      }).eq("id", connectorId);
+      return json(req, { ok, error_code: code, tools });
     }
 
     throw new Error("Unknown LEAH account action");

@@ -6,22 +6,27 @@ import { useSecurityPresence } from "@/hooks/useSecurityPresence";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { AlertTriangle, CreditCard, X } from "lucide-react";
-import { differenceInDays } from "date-fns";
+import { AlertTriangle, CreditCard, Lock, X } from "lucide-react";
+import { addDays, addMonths, differenceInDays } from "date-fns";
 import MemberAccessNotice from "@/components/MemberAccessNotice";
 import { memberPageInfo } from "@/lib/memberPages";
+import { useTr } from "@/lib/uiSq";
+import { useTranslation } from "react-i18next";
 
 export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, loading } = useAuth();
   const location = useLocation();
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const tr = useTr();
+  const { i18n } = useTranslation();
+  const locale = i18n.language?.startsWith("sq") ? "sq-AL" : i18n.language || "en";
 
   const { data: subscription, isLoading: subLoading } = useQuery({
     queryKey: ["subscription-payment-status", user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("subscriptions")
-        .select("payment_status, trial_end, created_at")
+        .select("payment_status, trial_end, created_at, package_end_at")
         .eq("user_id", user!.id)
         .maybeSingle();
       if (error) throw error;
@@ -61,28 +66,65 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
     return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   }
 
-  // Platform admins bypass billing banners; business_owner is a customer role and must follow its subscription.
-  const bypassRoles = ["admin", "super_admin"];
-  const hasBypassRole = userRoles?.some((role) => bypassRoles.includes(role)) ?? false;
+  // Only the Owner (super_admin) bypasses billing. Admins follow the package
+  // the Owner gives them; they keep the Admin Panel for their platform duties.
+  const isOwner = userRoles?.includes("super_admin") ?? false;
+  const isPlatformAdmin = isOwner || (userRoles?.includes("admin") ?? false);
+  const path = location.pathname;
+  // Pages that stay open without a package: paying, Lidhjet (free), earnings, security.
+  const alwaysOpen =
+    ["/complete-payment", "/subscription", "/pricing", "/session-security", "/partner"].includes(path) ||
+    path.startsWith("/lidhjet") ||
+    (isPlatformAdmin && path.startsWith("/admin"));
 
-  let showBanner = false;
-  let daysUntilDeletion = 30;
+  let accessEnded = false;
+  let deletionDate: Date | null = null;
 
-  if (!hasBypassRole && subscription && location.pathname !== "/complete-payment") {
-    const isPaid = subscription.payment_status === "paid";
-    const isTrialActive =
-      subscription.payment_status === "trial" &&
-      subscription.trial_end &&
-      new Date(subscription.trial_end) > new Date();
+  if (!isOwner && subscription) {
+    const now = new Date();
+    const status = subscription.payment_status;
+    const trialEnd = subscription.trial_end
+      ? new Date(subscription.trial_end)
+      : subscription.created_at ? addDays(new Date(subscription.created_at), 7) : null;
+    const packageEnd = subscription.package_end_at ? new Date(subscription.package_end_at) : null;
+    const isPaid = status === "paid";
+    const isGiftActive = status === "gift" && (!packageEnd || packageEnd > now);
+    const isTrialActive = status === "trial" && !!trialEnd && trialEnd > now;
 
-    if (!isPaid && !isTrialActive) {
-      showBanner = true;
-      const daysSinceRegistration = subscription.created_at
-        ? differenceInDays(new Date(), new Date(subscription.created_at))
-        : 0;
-      daysUntilDeletion = Math.max(30 - daysSinceRegistration, 0);
+    if (!isPaid && !isGiftActive && !isTrialActive) {
+      accessEnded = true;
+      const endedAt = [trialEnd, packageEnd].filter(Boolean).sort((a, b) => b!.getTime() - a!.getTime())[0] ?? now;
+      deletionDate = addMonths(endedAt!, 3);
     }
   }
+
+  if (accessEnded && !alwaysOpen) {
+    return (
+      <Require2FASetup>
+        <div className="flex min-h-screen items-center justify-center bg-background p-6">
+          <div className="max-w-md space-y-4 rounded-xl border border-border bg-card p-6 text-center">
+            <Lock className="mx-auto h-10 w-10 text-primary" />
+            <h1 className="text-xl font-semibold text-foreground">{tr("Your free trial has ended")}</h1>
+            <p className="text-sm text-muted-foreground">
+              {tr("The 7 free days are over. Choose a package to keep using Pulse AI. Your account and links are kept until")}{" "}
+              <strong>{deletionDate ? deletionDate.toLocaleDateString(locale) : "—"}</strong>{tr("; after that they are deleted from Pulse AI.")}
+            </p>
+            <div className="flex flex-col gap-2">
+              <Button onClick={() => (window.location.href = "/complete-payment")}>
+                <CreditCard className="mr-2 h-4 w-4" /> {tr("Choose a package")}
+              </Button>
+              <Button variant="outline" onClick={() => (window.location.href = "/lidhjet")}>
+                {tr("Lidhjet (free)")}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </Require2FASetup>
+    );
+  }
+
+  const showBanner = accessEnded && path !== "/complete-payment";
+  const daysUntilDeletion = deletionDate ? Math.max(differenceInDays(deletionDate, new Date()), 0) : 0;
 
   return (
     <Require2FASetup>
@@ -93,10 +135,10 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
               <div className="flex items-center gap-2 text-sm text-amber-800 dark:text-amber-200">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>
-                  <strong>Your trial has ended.</strong>{" "}
+                  <strong>{tr("Your free trial has ended.")}</strong>{" "}
                   {daysUntilDeletion > 0
-                    ? `The account is deleted automatically in ${daysUntilDeletion} days.`
-                    : "The account may be deleted at any moment."}
+                    ? `${tr("The account is deleted automatically in")} ${daysUntilDeletion} ${tr("days unless you choose a package.")}`
+                    : tr("The account can be deleted at any moment.")}
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -106,7 +148,7 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
                   onClick={() => window.location.href = "/complete-payment"}
                 >
                   <CreditCard className="h-3.5 w-3.5 mr-1" />
-                  Choose Plan
+                  {tr("Choose Plan")}
                 </Button>
                 <button
                   onClick={() => setBannerDismissed(true)}

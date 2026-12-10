@@ -54,7 +54,8 @@ serve(async (req) => {
       channel_type: channelType,
       redirect_uri: redirectUri,
       business_id: businessId, // R111-C1: Store business_id
-      expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      // 30 minutes: choosing Pages and Instagram accounts at Meta can take a while.
+      expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
     });
     if (stateError) throw stateError;
 
@@ -73,11 +74,13 @@ serve(async (req) => {
         "pages_show_list",
         "pages_read_engagement",
         "pages_manage_metadata",
+        "pages_manage_posts",
         "pages_messaging",
-        "read_insights",
         "instagram_basic",
         "instagram_manage_comments",
         "instagram_manage_messages",
+        "instagram_content_publish",
+        "instagram_manage_insights",
       ].join(","));
     } else {
       const appId = Deno.env.get("INSTAGRAM_APP_ID") || Deno.env.get("META_APP_ID");

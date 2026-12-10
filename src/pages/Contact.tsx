@@ -22,6 +22,7 @@ export default function Contact() {
       <PublicPageContainer>
         <PublicSection className="pt-10">
           <PublicSectionHeader
+            as="h1"
             eyebrow={t("nav.company.contact")}
             title={t("homepage.leadForm.title")}
             description={t("homepage.leadForm.subtitle")}
@@ -39,6 +40,12 @@ export default function Contact() {
                     muslim.brami@gmail.com
                   </a>
                 </p>
+                <p className="text-sm text-muted-foreground">
+                  <a className="underline underline-offset-4" href="tel:+355697221224">
+                    +355 697 221 224
+                  </a>
+                </p>
+                <p className="text-sm text-muted-foreground">Tiranë, Shqipëri</p>
               </CardContent>
             </Card>
 
@@ -47,8 +54,8 @@ export default function Contact() {
                 <PublicLeadForm
                   source="contact"
                   showPlanSelect={false}
-                  title={t("homepage.leadForm.title")}
-                  subtitle={t("homepage.leadForm.subtitle")}
+                  title=""
+                  subtitle=""
                 />
               </CardContent>
             </Card>

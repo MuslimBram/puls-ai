@@ -59,7 +59,7 @@ export const useTOTP = () => {
     },
     onSuccess: (data) => {
       setEnrollData(data);
-      toast.success("Scan the QR code with your authenticator app");
+      toast.success("Skano kodin QR me aplikacionin tënd të vërtetimit");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -84,7 +84,7 @@ export const useTOTP = () => {
       return { verified: true, enrolled: true };
     },
     onSuccess: () => {
-      toast.success("2FA enabled successfully!");
+      toast.success("Vërtetimi me dy hapa u aktivizua me sukses!");
       setEnrollData(null);
       queryClient.invalidateQueries({ queryKey: ["totp-status"] });
     },
@@ -115,7 +115,7 @@ export const useTOTP = () => {
       return true;
     },
     onSuccess: () => {
-      toast.success("2FA disabled");
+      toast.success("Vërtetimi me dy hapa u çaktivizua");
       queryClient.invalidateQueries({ queryKey: ["totp-status"] });
     },
     onError: (e: Error) => toast.error(e.message),

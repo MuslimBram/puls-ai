@@ -8,8 +8,8 @@ export type MonetizationPlan = Plan & {
 
 export const isUnlimited = (value: number) => value === -1;
 
-export const formatLimitValue = (value: number, label: string) =>
-  isUnlimited(value) ? `Unlimited ${label}` : `${value} ${label}`;
+export const formatLimitValue = (value: number, label: string, sq = false) =>
+  isUnlimited(value) ? (sq ? `${label} pa kufi` : `Unlimited ${label}`) : `${value} ${label}`;
 
 export const getPlanChangeIntent = (
   currentPlanKey: PlanKey,
@@ -29,15 +29,16 @@ export const getPlanChangeIntent = (
 export const getPlanActionLabel = (
   intent: ReturnType<typeof getPlanChangeIntent>,
   ctaLabel: string,
+  sq = false,
 ) => {
   switch (intent) {
     case "current":
-      return "Current plan";
+      return sq ? "Plani aktual" : "Current plan";
     case "downgrade":
-      return "Downgrade";
+      return sq ? "Ul planin" : "Downgrade";
     case "contact":
-      return ctaLabel || "Contact sales";
+      return ctaLabel || (sq ? "Kontakto shitjet" : "Contact sales");
     default:
-      return ctaLabel || "Upgrade";
+      return ctaLabel || (sq ? "Ngri planin" : "Upgrade");
   }
 };

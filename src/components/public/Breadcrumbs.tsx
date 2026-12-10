@@ -36,16 +36,32 @@ function segmentToLabel(segment: string): string {
     .join(" ");
 }
 
+/** Albanian labels for the public URL segments. */
+const SEGMENT_SQ: Record<string, string> = {
+  platform: "Platforma",
+  pricing: "Çmimet",
+  security: "Siguria",
+  contact: "Kontakt",
+  about: "Rreth nesh",
+  privacy: "Privatësia",
+  terms: "Kushtet",
+  refund: "Rimbursimi",
+  "affiliate-terms": "Kushtet e partnerëve",
+  help: "Ndihma",
+  faq: "Pyetje të shpeshta",
+  blog: "Blogu",
+};
+
 /** Build breadcrumb items from a pathname like /platform/ai-intelligence */
-function pathnameToBreadcrumbs(pathname: string): BreadcrumbItem[] {
+function pathnameToBreadcrumbs(pathname: string, sq = false): BreadcrumbItem[] {
   const segments = stripPublicLocale(pathname).split("/").filter(Boolean);
-  const crumbs: BreadcrumbItem[] = [{ label: "Home", href: "/" }];
+  const crumbs: BreadcrumbItem[] = [{ label: sq ? "Kreu" : "Home", href: "/" }];
   let cumulative = "";
   segments.forEach((seg, idx) => {
     cumulative += `/${seg}`;
     const isLast = idx === segments.length - 1;
     crumbs.push({
-      label: segmentToLabel(seg),
+      label: (sq && SEGMENT_SQ[seg]) || segmentToLabel(seg),
       href: isLast ? undefined : cumulative,
     });
   });
@@ -54,10 +70,11 @@ function pathnameToBreadcrumbs(pathname: string): BreadcrumbItem[] {
 
 export function Breadcrumbs({ items, className }: BreadcrumbsProps) {
   const { pathname } = useLocation();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { localizedPath } = usePublicLocale();
+  const sq = (i18n.resolvedLanguage ?? i18n.language ?? "").startsWith("sq");
 
-  const crumbs = useMemo(() => items ?? pathnameToBreadcrumbs(pathname), [items, pathname]);
+  const crumbs = useMemo(() => items ?? pathnameToBreadcrumbs(pathname, sq), [items, pathname, sq]);
 
   useEffect(() => {
     document.head.querySelectorAll('script[data-breadcrumb-jsonld="true"]').forEach((node) => node.remove());

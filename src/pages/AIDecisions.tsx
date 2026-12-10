@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAIDecisions } from "@/hooks/useAIDecisions";
-import { Brain, CheckCircle2, XCircle, Zap, Clock } from "lucide-react";
+import { Brain, CheckCircle2, XCircle, Zap, Clock, CalendarPlus } from "lucide-react";
+import { readPlacement, useAddSuggestionToCalendar } from "@/hooks/useAIScanner";
+import { PostPlacement } from "@/components/ai-scanner/PostPlacement";
+import { useTr } from "@/lib/uiSq";
 
 // Each focus maps to the exact set of action_type values an edge function
 // can write for that category. Filtering is an exact match on action_type —
@@ -55,6 +58,8 @@ const matchesFocus = (item: any, focus: string | null) => {
 
 const AIDecisions = () => {
   const { actions, pending, executed, executeAction, dismissAction, isLoading } = useAIDecisions();
+  const addToCalendar = useAddSuggestionToCalendar();
+  const tr = useTr();
   const [searchParams] = useSearchParams();
   const focus = searchParams.get("focus");
   const focusConfig = focus ? FOCUS_CONFIG[focus] : null;
@@ -135,6 +140,10 @@ const AIDecisions = () => {
                         <div>
                           <p className="font-medium text-foreground">{a.title}</p>
                           <p className="text-sm text-muted-foreground mt-0.5">{a.description}</p>
+                          {(() => {
+                            const placement = readPlacement(a);
+                            return placement ? <PostPlacement placement={placement} /> : null;
+                          })()}
                           <div className="flex gap-2 mt-2">
                             <Badge variant="outline">{a.action_type}</Badge>
                             <Badge variant="secondary">{Number(a.confidence ?? 0).toFixed(0)}% confidence</Badge>
@@ -143,6 +152,11 @@ const AIDecisions = () => {
                         </div>
                       </div>
                       <div className="flex gap-2 shrink-0">
+                        {readPlacement(a) && (
+                          <Button size="sm" variant="secondary" onClick={() => addToCalendar.mutate(a)} disabled={addToCalendar.isPending}>
+                            <CalendarPlus className="h-4 w-4 mr-1" /> {tr("Add to calendar")}
+                          </Button>
+                        )}
                         <Button size="sm" onClick={() => executeAction.mutate(a.id)} disabled={executeAction.isPending}>
                           <CheckCircle2 className="h-4 w-4 mr-1" /> Execute
                         </Button>

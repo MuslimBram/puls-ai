@@ -37,6 +37,8 @@ import {
   LayoutGrid,
   MessageCircle,
 } from "lucide-react";
+import { ScannerCalendarPanel } from "@/components/ai-scanner/ScannerCalendarPanel";
+import { readPlacement, useScannerPostSuggestions } from "@/hooks/useAIScanner";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMonths, subMonths } from "date-fns";
 
 const CONTENT_TYPES = [
@@ -82,6 +84,7 @@ const ContentCalendar = () => {
   const generateMutation = useGenerateContent();
   const updateMutation = useUpdatePost();
   const deleteMutation = useDeletePost();
+  const { data: scannerSuggestions } = useScannerPostSuggestions();
 
   const handleScan = () => {
     if (scanUrl.trim()) scanMutation.mutate(scanUrl.trim());
@@ -119,6 +122,10 @@ const ContentCalendar = () => {
   const monthEnd = endOfMonth(calMonth);
   const days = eachDayOfInterval({ start: monthStart, end: monthEnd });
   const scheduledPosts = (posts || []).filter((p) => p.scheduled_at);
+  // Sugjerimet e AI Scanner me orë të rekomanduar shfaqen me vijë të ndërprerë derisa të shtohen.
+  const suggestedSlots = (scannerSuggestions || [])
+    .map((a) => ({ action: a, placement: readPlacement(a) }))
+    .filter((x) => x.placement?.recommended_at);
 
   return (
     <div className="space-y-6">
@@ -301,6 +308,7 @@ const ContentCalendar = () => {
 
           {/* CALENDAR TAB */}
           <TabsContent value="calendar" className="space-y-4">
+            <ScannerCalendarPanel />
             <div className="flex items-center justify-between">
               <Button variant="outline" size="sm" onClick={() => setCalMonth(subMonths(calMonth, 1))}>← Prev</Button>
               <h3 className="text-lg font-semibold">{format(calMonth, "MMMM yyyy")}</h3>
@@ -330,6 +338,18 @@ const ContentCalendar = () => {
                         {p.title || p.caption.slice(0, 20)}
                       </div>
                     ))}
+                    {suggestedSlots
+                      .filter((x) => isSameDay(new Date(x.placement!.recommended_at!), day))
+                      .slice(0, 2)
+                      .map((x) => (
+                        <div
+                          key={x.action.id}
+                          className="mt-0.5 truncate rounded border border-dashed border-primary/50 px-1 text-[10px] text-muted-foreground"
+                          title={`${tr("Suggested")}: ${x.action.title} · ${x.placement!.platform ?? ""} · ${format(new Date(x.placement!.recommended_at!), "HH:mm")}`}
+                        >
+                          {format(new Date(x.placement!.recommended_at!), "HH:mm")} {x.placement!.platform ?? ""} · {x.action.title}
+                        </div>
+                      ))}
                     {dayPosts.length > 3 && (
                       <div className="text-[10px] text-muted-foreground">+{dayPosts.length - 3} more</div>
                     )}

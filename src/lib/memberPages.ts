@@ -45,12 +45,14 @@ export const MEMBER_PAGES: Record<string, MemberPageInfo> = {
   "/businesses/new": { sq: ["Shto biznes", "Krijo një profil të ri biznesi."], en: ["Add business", "Create a new business profile."] },
   "/admin": { sq: ["Paneli i administrimit", "Përdoruesit, abonimet, partnerët dhe miratimet e platformës."], en: ["Admin Panel", "Platform users, subscriptions, partners and approvals."], admin: true },
   "/admin/lidhjet": { sq: ["Moderimi i Lidhjeve", "Kontrolli i postimeve dhe profileve në rrjetin Lidhjet."], en: ["Lidhjet Moderation", "Review of posts and profiles in the Lidhjet network."], admin: true },
+  "/faqet-facebook": { sq: ["Faqet Facebook", "Faqet nga llogaritë Facebook të Owner-ave dhe biznesi i secilës."], en: ["Facebook Pages", "Pages from the Owners' Facebook accounts and the business of each."], admin: true },
   "/admin/activation": { sq: ["Aktivizimi", "Ecuria e aktivizimit të bizneseve të reja."], en: ["Activation", "Activation progress of new businesses."], admin: true },
   "/admin/integration-hub": { sq: ["Qendra e integrimeve", "Gjendja e të gjitha integrimeve të platformës."], en: ["Integration Hub", "Status of all platform integrations."], admin: true },
   "/deep-analytics": { sq: ["Analitika e thellë", "Analiza të detajuara të platformës."], en: ["Deep Analytics", "Detailed platform analytics."], admin: true },
   "/saas-health": { sq: ["Shëndeti i platformës", "Treguesit e rritjes dhe të qëndrueshmërisë së Pulse AI."], en: ["SaaS Health", "Growth and stability indicators of Pulse AI."], admin: true },
   "/system-status": { sq: ["Gjendja e sistemit", "A punojnë shërbimet dhe funksionet e platformës."], en: ["System Status", "Whether platform services and functions are running."], admin: true },
-  "/leah/providers": { sq: ["Ofruesit e LEAH", "Modelet AI që përdor LEAH."], en: ["LEAH Providers", "The AI models LEAH uses."], admin: true },
+  "/leah/providers": { sq: ["Ofruesit e LEAH", "Lidhni AI-në tuaj me API key që LEAH ta përdorë."], en: ["LEAH Providers", "Connect your own AI with an API key for LEAH."], admin: false },
+  "/leah/plugins": { sq: ["Shtesat e LEAH", "Lidhjet dhe shtesat që LEAH mund të përdorë."], en: ["LEAH Plugins", "Connectors and plugins LEAH can use."], admin: true },
 };
 
 export function memberPageInfo(pathname: string): MemberPageInfo | null {

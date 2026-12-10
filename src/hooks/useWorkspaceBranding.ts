@@ -73,15 +73,16 @@ export const useWorkspaceBranding = () => {
   const uploadLogo = useMutation({
     mutationFn: async ({ file, type }: { file: File; type: "logo" | "logo_dark" | "favicon" | "login_bg" | "chat_avatar" }) => {
       const ext = file.name.split(".").pop();
-      const path = `branding/${workspace!.id}/${type}-${Date.now()}.${ext}`;
+      // Public bucket; storage policies let only the workspace owner or members write under their workspace folder.
+      const path = `${workspace!.id}/${type}-${Date.now()}.${ext}`;
 
       const { error: uploadError } = await supabase.storage
-        .from("generated-media")
+        .from("branding")
         .upload(path, file, { contentType: file.type, upsert: true });
       if (uploadError) throw uploadError;
 
       const { data: urlData } = supabase.storage
-        .from("generated-media")
+        .from("branding")
         .getPublicUrl(path);
 
       const fieldMap: Record<string, string> = {

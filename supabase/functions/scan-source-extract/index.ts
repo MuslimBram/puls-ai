@@ -4,6 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
 import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
+import { hasCronSecretHeader } from "../_shared/cron-auth.ts";
 
 const ALLOW_ANY_ORIGIN = false;
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: ALLOW_ANY_ORIGIN });
@@ -384,12 +385,23 @@ serve(async (req) => {
     }
 
     // ===== STANDARD SCAN FLOW =====
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) throw new Error("No authorization header");
-    const token = authHeader.replace("Bearer ", "");
-    const { data: userData, error: userError } = await sb.auth.getUser(token);
-    if (userError || !userData.user) throw new Error("Not authenticated");
-    const userId = userData.user.id;
+    // Two callers: a signed-in user (browser), or the AI Scanner tick acting for the
+    // workspace owner (X-Cron-Secret + service_actor_user_id). In both cases the
+    // actor must still hold a workspace role — checked below.
+    const internalCall = hasCronSecretHeader(req);
+    let authHeader: string | null = req.headers.get("Authorization");
+    let userId: string;
+    if (internalCall) {
+      if (!body.service_actor_user_id) throw new Error("service_actor_user_id required for internal scans");
+      userId = String(body.service_actor_user_id);
+      authHeader = null; // never forward the gateway key as a user token
+    } else {
+      if (!authHeader) throw new Error("No authorization header");
+      const token = authHeader.replace("Bearer ", "");
+      const { data: userData, error: userError } = await sb.auth.getUser(token);
+      if (userError || !userData.user) throw new Error("Not authenticated");
+      userId = userData.user.id;
+    }
 
     const { source_id, scan_id, workspace_id, business_id } = body;
     if (!source_id || !scan_id || !workspace_id) throw new Error("source_id, scan_id, workspace_id required");

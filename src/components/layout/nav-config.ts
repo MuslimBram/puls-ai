@@ -83,6 +83,7 @@ export const ownerNavGroups: NavGroup[] = [
     items: [
       { href: "/admin", label: "Admin Panel", icon: ShieldCheck },
       { href: "/admin/lidhjet", label: "Lidhjet Moderation", icon: Shield },
+      { href: "/faqet-facebook", label: "Faqet Facebook", icon: Link2 },
       { href: "/admin/activation", label: "Activation", icon: Activity },
       { href: "/admin/integration-hub", label: "Integration Hub", icon: Plug },
       { href: "/deep-analytics", label: "Deep Analytics", icon: PieChart },
@@ -180,6 +181,7 @@ export const businessNavGroups: NavGroup[] = [
       { href: "/subscription", label: "Billing", icon: CreditCard, requiredPermission: "canAccessBilling" },
       { href: "/wallet", label: "Wallet", icon: Wallet },
       { href: "/partner", label: "Partners", icon: Handshake },
+      { href: "/reseller", label: "White-Label", icon: Building2, allowedRoles: ["white_label", "admin", "super_admin"] },
     ],
   },
   {
@@ -190,6 +192,7 @@ export const businessNavGroups: NavGroup[] = [
       { href: "/branding", label: "Branding", icon: Paintbrush, requiredPermission: "canAccessBilling" },
       { href: "/session-security", label: "Security", icon: Shield },
       { href: "/leah/providers", label: "LEAH Providers", icon: Key },
+      { href: "/leah/plugins", label: "LEAH Plugins", icon: Plug },
       { href: "/help-center", label: "Help", icon: HelpCircle },
     ],
   },

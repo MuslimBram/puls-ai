@@ -21,13 +21,31 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.5
 import { requireCronAuth } from "../_shared/cron-auth.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
 import { callAIRouterDetailed } from "../_shared/ai-router-helper.ts";
+import { createLead, findLeadByContact } from "../_shared/leads.ts";
 
 const MAX_HISTORY_MESSAGES = 10;
 const MAX_REPLY_TOKENS = 400;
 const MAX_INBOUND_CHARS = 4000;
 const DEFAULT_DRAIN_LIMIT = 5;
 
-const SUPPORTED_CHANNELS = new Set(["whatsapp", "telegram", "email", "website_chat"]);
+const SUPPORTED_CHANNELS = new Set(["whatsapp", "telegram", "email", "website_chat", "facebook"]);
+
+// ── AI consent (WhatsApp, Telegram, Messenger) ──────────────────────────────
+// The first AI reply to a contact carries the question below with Po/Jo
+// buttons. The answer is stored per channel in contact_consent. "STOP" opts
+// out at any time; "Po"/"Jo" count only as the answer to that question.
+const CONSENT_CHANNELS = new Set(["whatsapp", "telegram", "facebook"]);
+const CONSENT_QUESTION = "T'ju ndihmojnë, AI?";
+
+type ConsentAnswer = "yes" | "no" | "stop";
+
+function consentAnswer(text: string): ConsentAnswer | null {
+  const t = text.trim().toLowerCase().replace(/[.!]+$/, "");
+  if (t === "po") return "yes";
+  if (t === "jo") return "no";
+  if (t === "stop") return "stop";
+  return null;
+}
 
 type Job = {
   id: string;
@@ -96,6 +114,55 @@ async function completeJob(sb: SupabaseClient, job: Job, outcome: Outcome): Prom
 
   const { error } = await sb.rpc("ai_reply_complete_job", params);
   if (error) console.error("[inbound-ai-reply] complete failed:", job.id, error.code ?? "unknown");
+  else if (outcome.kind === "retry") await escalateIfExhausted(sb, job, outcome.error);
+}
+
+// When the RPC has just turned a retry into a permanent failure (attempts used
+// up), the customer is left without a reply and nobody would know. Record it in
+// dead_letter_queue and tell the workspace owner. The row uses status 'failed',
+// which dead-letter-retry never picks up (it only reads 'pending'), so this
+// cannot re-enqueue anything. The customer's text is not copied anywhere.
+async function escalateIfExhausted(sb: SupabaseClient, job: Job, error: string): Promise<void> {
+  try {
+    const { data } = await sb.from("ai_reply_jobs").select("status").eq("id", job.id).maybeSingle();
+    if ((data as { status?: string } | null)?.status !== "failed") return;
+
+    const now = new Date().toISOString();
+    const { error: dlqError } = await sb.from("dead_letter_queue").insert({
+      job_type: "ai_reply",
+      original_queue: "ai_reply_jobs",
+      payload: {
+        ai_reply_job_id: job.id,
+        inbox_message_id: job.inbox_message_id,
+        channel_type: job.channel_type,
+        thread_id: job.thread_id,
+      },
+      error_message: error.slice(0, 400),
+      retry_count: job.max_attempts,
+      max_retries: job.max_attempts,
+      failed_at: now,
+      status: "failed",
+      escalated: true,
+      escalated_at: now,
+    } as never);
+    if (dlqError) console.error("[inbound-ai-reply] dlq insert failed:", job.id, dlqError.code ?? "unknown");
+
+    if (job.user_id) {
+      const { error: notifError } = await sb.from("business_notifications").insert({
+        user_id: job.user_id,
+        workspace_id: job.workspace_id,
+        notification_type: "system",
+        category: "alert",
+        title: "AI nuk iu përgjigj një klienti",
+        message: `AI nuk arriti t'i përgjigjet një mesazhi në ${job.channel_type} pas ${job.max_attempts} tentativash. Hape Inbox-in dhe përgjigju vetë.`,
+        metadata: { ai_reply_job_id: job.id, inbox_message_id: job.inbox_message_id, channel_type: job.channel_type },
+        action_url: "/inbox",
+      } as never);
+      if (notifError) console.error("[inbound-ai-reply] notify failed:", job.id, notifError.code ?? "unknown");
+    }
+  } catch (e) {
+    console.error("[inbound-ai-reply] escalate threw:", job.id, e instanceof Error ? e.message : "unknown");
+  }
 }
 
 // ── Recipient resolution ────────────────────────────────────────────────────
@@ -125,6 +192,14 @@ function resolveRecipient(msg: InboxMessage): { ok: true; to: string } | { ok: f
     return { ok: true, to };
   }
 
+  if (msg.channel_type === "facebook") {
+    // Messenger: the page-scoped id (PSID) of the sender, stored by meta-webhook.
+    const psid = typeof meta.sender_id === "string" ? meta.sender_id.trim() : "";
+    const to = psid || identifier;
+    if (!to) return { ok: false, reason: "messenger_recipient_missing" };
+    return { ok: true, to };
+  }
+
   if (msg.channel_type === "email") {
     if (!identifier.includes("@")) return { ok: false, reason: "email_recipient_missing" };
     return { ok: true, to: identifier };
@@ -137,6 +212,75 @@ function resolveRecipient(msg: InboxMessage): { ok: true; to: string } | { ok: f
   }
 
   return { ok: false, reason: "channel_type_unsupported" };
+}
+
+// ── Business data ───────────────────────────────────────────────────────────
+const MAX_CATALOG_ITEMS = 30;
+
+function stockLabel(data: Record<string, unknown>): string {
+  const qty = data.stock_quantity ?? data.stock;
+  if (typeof qty === "number") return qty > 0 ? `in stock: ${qty}` : "out of stock";
+  const status = typeof data.stock_status === "string" ? data.stock_status : "";
+  if (status === "instock") return "in stock";
+  if (status === "outofstock") return "out of stock";
+  return status ? `stock: ${status}` : "";
+}
+
+async function loadCatalog(sb: SupabaseClient, workspaceId: string): Promise<string[]> {
+  const { data, error } = await sb
+    .from("business_knowledge_items")
+    .select("item_type, title, summary, structured_data, canonical_url")
+    .eq("workspace_id", workspaceId)
+    .eq("is_current", true)
+    .in("item_type", ["product", "service", "faq"])
+    .order("confidence", { ascending: false })
+    .limit(MAX_CATALOG_ITEMS);
+  if (error || !data) return [];
+  return data.map((row) => {
+    const d = (row.structured_data ?? {}) as Record<string, unknown>;
+    const facts = [
+      d.price !== undefined && d.price !== null && d.price !== "" ? `price: ${d.price}${d.currency ? ` ${d.currency}` : ""}` : "",
+      row.item_type === "product" ? stockLabel(d) : "",
+      row.canonical_url ? String(row.canonical_url) : "",
+    ].filter(Boolean).join("; ");
+    const summary = String(row.summary ?? "").replace(/\s+/g, " ").slice(0, 200);
+    return `- [${row.item_type}] ${row.title ?? "untitled"}${summary ? ` — ${summary}` : ""}${facts ? ` (${facts})` : ""}`;
+  });
+}
+
+async function loadVisitorContext(sb: SupabaseClient, workspaceId: string, msg: InboxMessage): Promise<string[]> {
+  const meta = (msg.metadata ?? {}) as Record<string, unknown>;
+  const keys = [meta.visitor_key, msg.sender_identifier]
+    .filter((k): k is string => typeof k === "string" && k.trim().length > 0);
+  if (keys.length === 0) return [];
+
+  const { data: profile } = await sb
+    .from("visitor_profiles")
+    .select("id, classification, total_visits, total_pages_viewed, total_conversations, first_seen_at, last_visit_at, tags")
+    .eq("workspace_id", workspaceId)
+    .in("visitor_identifier", keys)
+    .order("last_visit_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!profile) return [];
+
+  const out = [
+    `- Stage: ${profile.classification ?? "unknown"}; visits: ${profile.total_visits ?? 0}; pages viewed: ${profile.total_pages_viewed ?? 0}; conversations: ${profile.total_conversations ?? 0}.`,
+  ];
+  if (profile.first_seen_at) out.push(`- First seen: ${String(profile.first_seen_at).slice(0, 10)}.`);
+  if (Array.isArray(profile.tags) && profile.tags.length) out.push(`- Tags: ${profile.tags.slice(0, 8).join(", ")}.`);
+
+  const { data: events } = await sb
+    .from("visitor_events")
+    .select("event_type, event_title")
+    .eq("workspace_id", workspaceId)
+    .eq("visitor_id", profile.id)
+    .eq("event_type", "page_view")
+    .order("created_at", { ascending: false })
+    .limit(10);
+  const titles = [...new Set((events ?? []).map((e) => String(e.event_title ?? "").trim()).filter(Boolean))].slice(0, 6);
+  if (titles.length) out.push(`- Recently looked at: ${titles.map((t) => t.slice(0, 80)).join(" | ")}.`);
+  return out;
 }
 
 // ── Prompt assembly ─────────────────────────────────────────────────────────
@@ -174,11 +318,21 @@ async function buildPrompt(
   if (agent?.business_hours) lines.push(`Business hours: ${JSON.stringify(agent.business_hours)}`);
   if (agent?.custom_instructions) lines.push(`\nSPECIAL INSTRUCTIONS:\n${agent.custom_instructions}`);
 
+  // This business's own catalog: products (with stock), services and FAQs.
+  const catalog = await loadCatalog(sb, job.workspace_id);
+  if (catalog.length > 0) lines.push("", "CATALOG (this business only):", ...catalog);
+
+  // What this visitor did before, so the reply fits them.
+  const visitor = await loadVisitorContext(sb, job.workspace_id, msg);
+  if (visitor.length > 0) lines.push("", "ABOUT THIS CUSTOMER (private, never quote it back):", ...visitor);
+
   lines.push(
     "",
     "Rules:",
     "- Answer only from the business context above.",
     "- Never invent prices, dates, availability or promises.",
+    "- Prices and stock only as written in the catalog; if an item shows no stock, say you will check.",
+    "- Use what you know about the customer to suggest what fits them, but never say you tracked their visits.",
     "- If you do not know, say so plainly and offer to have a colleague follow up.",
     "- Keep it to 2-4 sentences and end with a clear next step.",
     "- Write the reply text only. No preamble, no quoting, no signature block.",
@@ -223,6 +377,7 @@ async function dispatchOutbound(
   msg: InboxMessage,
   to: string,
   replyText: string,
+  askConsent = false,
 ): Promise<SendResult> {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const internalSecret = Deno.env.get("INTERNAL_WEBHOOK_SECRET") ?? "";
@@ -257,6 +412,7 @@ async function dispatchOutbound(
     whatsapp: "send-whatsapp",
     telegram: "send-telegram",
     email: "send-email",
+    facebook: "send-meta-message",
   };
   const fn = target[msg.channel_type];
   if (!fn) return { ok: false, error: "channel_type_unsupported" };
@@ -274,10 +430,32 @@ async function dispatchOutbound(
 
   if (msg.channel_type === "whatsapp") {
     sendBody.to = to;
-    sendBody.message = replyText;
+    sendBody.message = askConsent ? `${replyText}\n\n${CONSENT_QUESTION}` : replyText;
+    if (askConsent) {
+      sendBody.consent_question = true;
+      sendBody.buttons = [
+        { id: "PULSE_AI_CONSENT_YES", title: "Po" },
+        { id: "PULSE_AI_CONSENT_NO", title: "Jo" },
+      ];
+    }
   } else if (msg.channel_type === "telegram") {
     sendBody.chat_id = to;
-    sendBody.message = replyText;
+    sendBody.message = askConsent ? `${replyText}\n\n${CONSENT_QUESTION}` : replyText;
+    if (askConsent) {
+      sendBody.consent_question = true;
+      sendBody.reply_keyboard = [["Po", "Jo"]];
+    }
+  } else if (msg.channel_type === "facebook") {
+    sendBody.channel = "facebook";
+    sendBody.recipient_id = to;
+    sendBody.message = askConsent ? `${replyText}\n\n${CONSENT_QUESTION}` : replyText;
+    if (askConsent) {
+      sendBody.consent_question = true;
+      sendBody.quick_replies = [
+        { content_type: "text", title: "Po", payload: "PULSE_AI_CONSENT_YES" },
+        { content_type: "text", title: "Jo", payload: "PULSE_AI_CONSENT_NO" },
+      ];
+    }
   } else {
     sendBody.to = to;
     sendBody.body = replyText;
@@ -322,6 +500,117 @@ async function dispatchOutbound(
     providerMessageId: payload.message_id ? String(payload.message_id) : null,
     outboundInboxMessageId: payload.inbox_message_id ? String(payload.inbox_message_id) : null,
   };
+}
+
+// ── Consent gate ────────────────────────────────────────────────────────────
+type ConsentGate =
+  | { kind: "recorded"; reason: string }
+  | { kind: "declined" }
+  | { kind: "ask" }
+  | { kind: "proceed" }
+  | { kind: "error"; error: string };
+
+async function lastOutboundAskedConsent(sb: SupabaseClient, threadId: string): Promise<boolean> {
+  const { data } = await sb
+    .from("inbox_messages")
+    .select("metadata")
+    .eq("thread_id", threadId)
+    .eq("direction", "outbound")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const meta = ((data as { metadata?: Record<string, unknown> } | null)?.metadata ?? {}) as Record<string, unknown>;
+  return meta.consent_question === true;
+}
+
+async function threadWasAsked(sb: SupabaseClient, threadId: string): Promise<boolean> {
+  const { data } = await sb
+    .from("inbox_messages")
+    .select("id")
+    .eq("thread_id", threadId)
+    .eq("direction", "outbound")
+    .eq("metadata->>consent_question", "true")
+    .limit(1);
+  return (data ?? []).length > 0;
+}
+
+async function consentGate(sb: SupabaseClient, job: Job, inbound: InboxMessage, text: string): Promise<ConsentGate> {
+  const contact = String(inbound.sender_identifier ?? "").trim();
+  if (!contact || !job.thread_id) return { kind: "proceed" };
+  const channel = inbound.channel_type;
+
+  let leadId: string | null;
+  try {
+    leadId = await findLeadByContact(sb, job.workspace_id, contact);
+  } catch {
+    return { kind: "error", error: "consent_lead_lookup_failed" };
+  }
+
+  let current: { consented: boolean; is_suppressed: boolean | null } | null = null;
+  if (leadId) {
+    const { data, error } = await sb
+      .from("contact_consent")
+      .select("consented, is_suppressed")
+      .eq("workspace_id", job.workspace_id)
+      .eq("lead_id", leadId)
+      .eq("channel", channel)
+      .maybeSingle();
+    if (error) return { kind: "error", error: `consent_lookup_failed: ${error.code ?? "unknown"}` };
+    current = data as typeof current;
+  }
+
+  const answer = consentAnswer(text);
+  const isAnswer = answer === "stop" || (answer !== null && await lastOutboundAskedConsent(sb, job.thread_id));
+
+  if (isAnswer && answer) {
+    if (!leadId) {
+      if (!job.user_id) return { kind: "recorded", reason: "consent_not_stored_no_user" };
+      const created = await createLead(sb, {
+        user_id: job.user_id,
+        workspace_id: job.workspace_id,
+        message_content: text,
+        source_name: String(inbound.sender_name ?? contact),
+        source_type: channel,
+        channel_type: channel,
+        contact_identifier: contact,
+        thread_id: job.thread_id,
+        inbox_message_id: inbound.id,
+      });
+      if (!created.leadId) return { kind: "recorded", reason: `consent_not_stored_lead_${created.status}` };
+      leadId = created.leadId;
+    }
+
+    const now = new Date().toISOString();
+    const row: Record<string, unknown> = {
+      workspace_id: job.workspace_id,
+      lead_id: leadId,
+      channel,
+      consent_method: `${channel}_reply`,
+      updated_at: now,
+    };
+    if (answer === "yes") {
+      Object.assign(row, { consented: true, consent_date: now, opt_out_date: null, opt_out_reason: null });
+    } else if (answer === "no") {
+      Object.assign(row, { consented: false, opt_out_date: now, opt_out_reason: "ai_declined" });
+    } else {
+      Object.assign(row, {
+        consented: false,
+        opt_out_date: now,
+        opt_out_reason: "user_stop",
+        is_suppressed: true,
+        suppressed_at: now,
+        suppression_reason: "user_stop",
+      });
+    }
+    const { error } = await sb.from("contact_consent").upsert(row as never, { onConflict: "workspace_id,lead_id,channel" });
+    if (error) return { kind: "error", error: `consent_upsert_failed: ${error.code ?? "unknown"}` };
+    return { kind: "recorded", reason: `ai_consent_${answer}` };
+  }
+
+  if (current?.is_suppressed === true || current?.consented === false) return { kind: "declined" };
+  if (current?.consented === true) return { kind: "proceed" };
+  if (await threadWasAsked(sb, job.thread_id)) return { kind: "proceed" };
+  return { kind: "ask" };
 }
 
 // ── One job ─────────────────────────────────────────────────────────────────
@@ -385,6 +674,24 @@ async function processJob(sb: SupabaseClient, job: Job): Promise<string> {
     return "skipped";
   }
 
+  let askConsent = false;
+  if (CONSENT_CHANNELS.has(inbound.channel_type)) {
+    const gate = await consentGate(sb, job, inbound, text);
+    if (gate.kind === "error") {
+      await completeJob(sb, job, { kind: "retry", error: gate.error });
+      return "retry";
+    }
+    if (gate.kind === "recorded") {
+      await completeJob(sb, job, { kind: "skipped", reason: gate.reason });
+      return "skipped";
+    }
+    if (gate.kind === "declined") {
+      await completeJob(sb, job, { kind: "skipped", reason: "ai_consent_declined" });
+      return "skipped";
+    }
+    askConsent = gate.kind === "ask";
+  }
+
   const { system, messages } = await buildPrompt(sb, job, inbound);
 
   let reply;
@@ -411,7 +718,7 @@ async function processJob(sb: SupabaseClient, job: Job): Promise<string> {
     return "retry";
   }
 
-  const sent = await dispatchOutbound(sb, job, inbound, recipient.to, replyText);
+  const sent = await dispatchOutbound(sb, job, inbound, recipient.to, replyText, askConsent);
   if (!sent.ok) {
     await completeJob(sb, job, { kind: "retry", error: sent.error, usageRequestId: reply.requestId });
     return "retry";

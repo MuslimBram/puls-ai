@@ -400,8 +400,8 @@ export const PUBLIC_PRODUCT_REGISTRY: PublicProductFeature[] = [
     public_info_route: "/platform/partners",
     audience: ["freelancer", "ambassador", "referrer", "agency"],
     status: "available",
-    status_note_sq: "Politika zyrtare (owner-v1): Referim 15% e pagesës së parë + 15% zbritje për biznesin; Freelancer 15% në pagesën e parë + 20% e tarifave të menaxhimit të arkëtuara; Ambasador 15% jetësor në çdo pagesë + 15% bonus në pagesën e parë. Mos përdor shifra të tjera.",
-    status_note_en: "Official policy (owner-v1): Referral 15% of the first payment + 15% discount for the business; Freelancer 15% on the first payment + 20% of collected management fees; Ambassador 15% lifetime on every payment + 15% first-payment bonus. Never use other numbers.",
+    status_note_sq: "Programet ekzistojnë, por përqindjet historike kanë pasur konflikte; për shifra të sakta drejto vizitorin te termat/faqja aktuale dhe mos i shpik.",
+    status_note_en: "Programs exist, but historical percentage rules have conflicted; for exact numbers direct visitors to current terms/page and do not invent them.",
     keywords: ["referral", "partner", "freelancer", "ambassador", "commission", "komision"],
   },
   {

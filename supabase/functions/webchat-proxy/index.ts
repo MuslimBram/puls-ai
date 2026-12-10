@@ -16,6 +16,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
 import {
+  validatePublicWebchatEvent,
   validatePublicWebchatInput,
   validateWebchatChannel,
 } from "../_shared/webchat-channel-validator.ts";
@@ -74,6 +75,54 @@ serve(async (req) => {
     });
   }
 
+  // Page views from visitors who accepted tracking. No message, no Inbox row.
+  if ((rawBody as Record<string, unknown> | null)?.kind === "page_view") {
+    const ev = validatePublicWebchatEvent(rawBody as Record<string, unknown>);
+    if (!ev.ok) {
+      return new Response(JSON.stringify({ error: ev.error }), {
+        status: ev.status,
+        headers: { ...getCors(req), "Content-Type": "application/json" },
+      });
+    }
+    const sb = createClient(Deno.env.get("SUPABASE_URL")!, getServiceKey()!);
+    const { data: evRows, error: evErr } = await sb
+      .from("channels")
+      .select("id, user_id, workspace_id, channel_type, is_enabled")
+      .eq("id", ev.channel_id)
+      .eq("channel_type", "website_chat");
+    const evChannel = evErr ? null : validateWebchatChannel(evRows, ev.channel_id);
+    if (!evChannel || !evChannel.ok) {
+      return new Response(JSON.stringify({ error: evChannel && !evChannel.ok ? evChannel.error : "Service error" }), {
+        status: evChannel && !evChannel.ok ? evChannel.status : 500,
+        headers: { ...getCors(req), "Content-Type": "application/json" },
+      });
+    }
+    try {
+      const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/webchat-ingest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-internal-secret": internalSecret },
+        body: JSON.stringify({
+          kind: "page_view",
+          channel_id: ev.channel_id,
+          event_id: ev.event_id,
+          visitor_key: ev.visitor_key,
+          page_url: ev.page_url,
+          page_title: ev.page_title,
+        }),
+      });
+      if (!res.ok) throw new Error(`ingest ${res.status}`);
+    } catch (error) {
+      console.error("[webchat-proxy] page_view forward error:", error instanceof Error ? error.message : "Unknown error");
+      return new Response(JSON.stringify({ error: "Service error" }), {
+        status: 502,
+        headers: { ...getCors(req), "Content-Type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ ok: true, event_id: ev.event_id }), {
+      headers: { ...getCors(req), "Content-Type": "application/json" },
+    });
+  }
+
   const inputResult = validatePublicWebchatInput(rawBody as Record<string, unknown>);
   if (!inputResult.ok) {
     return new Response(JSON.stringify({ error: inputResult.error }), {
@@ -82,7 +131,7 @@ serve(async (req) => {
     });
   }
 
-  const { channel_id, message, event_id, visitor_name, visitor_email, page_url } = inputResult;
+  const { channel_id, message, event_id, visitor_name, visitor_email, page_url, visitor_key, contact_consent } = inputResult;
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getServiceKey()!);
   const { data: channelRows, error: channelErr } = await supabase
@@ -123,6 +172,8 @@ serve(async (req) => {
         visitor_name,
         visitor_email,
         page_url,
+        visitor_key,
+        contact_consent,
       }),
     });
   } catch (error) {

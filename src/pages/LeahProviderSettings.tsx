@@ -42,11 +42,17 @@ type ProviderTestResponse = {
 
 const PROVIDER_OPTIONS = [
   { id: "openai", label: "OpenAI", model: "gpt-4o-mini" },
-  { id: "anthropic", label: "Anthropic", model: "claude-3-5-sonnet-latest" },
-  { id: "gemini", label: "Google Gemini", model: "gemini-2.0-flash" },
-  { id: "deepseek", label: "DeepSeek", model: "deepseek-chat" },
-  { id: "kimi", label: "Kimi", model: "moonshot-v1-8k" },
-  { id: "zai", label: "Z.ai", model: "glm-4.5" },
+  { id: "anthropic", label: "Anthropic", model: "claude-sonnet-5-5" },
+  { id: "gemini", label: "Google Gemini", model: "gemini-flash-latest" },
+  { id: "deepseek", label: "DeepSeek", model: "deepseek-flash" },
+  { id: "kimi", label: "Kimi", model: "kimi-for-coding" },
+  { id: "zai", label: "Z.ai", model: "glm-4.7-flash" },
+  { id: "groq", label: "Groq", model: "openai/gpt-oss-120b" },
+  { id: "cerebras", label: "Cerebras", model: "gpt-oss-120b" },
+  { id: "openrouter", label: "OpenRouter (hundreds of models)", model: "openrouter/auto" },
+  { id: "mistral", label: "Mistral", model: "mistral-small-latest" },
+  { id: "xai", label: "xAI Grok", model: "grok-3-mini" },
+  { id: "fireworks", label: "Fireworks", model: "accounts/fireworks/models/gpt-oss-120b" },
 ] as const;
 const DEFAULT_MODEL = "gpt-4o-mini";
 
@@ -101,8 +107,11 @@ function validationBadge(binding: ProviderBinding | null) {
 export default function LeahProviderSettings() {
   const { workspace, loading: workspaceLoading } = useWorkspace();
   const apiKeyRef = useRef<HTMLInputElement>(null);
-  const [providerId, setProviderId] = useState("openai");
-  const [model, setModel] = useState(DEFAULT_MODEL);
+  // Starts empty: the person picks which AI to connect.
+  const [providerId, setProviderId] = useState("");
+  const [model, setModel] = useState("");
+  const [connected, setConnected] = useState<ProviderBinding[]>([]);
+  const providerRef = useRef("");
   const [leahSessionToken, setLeahSessionToken] = useState<string | null>(null);
   const [leahRole, setLeahRole] = useState<string | null>(null);
   const [binding, setBinding] = useState<ProviderBinding | null>(null);
@@ -113,15 +122,27 @@ export default function LeahProviderSettings() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
 
-  const readProvider = useCallback(async (sessionToken: string, requestedProvider = providerId) => {
+  const readProvider = useCallback(async (sessionToken: string, requestedProvider = providerRef.current) => {
     const list = await invokeLeahAccount<ProviderListResponse>(sessionToken, {
       action: "provider.list",
     });
+    setConnected(list.providers ?? []);
     const selected = list.providers?.find((item) => item.provider === requestedProvider) ?? null;
+    providerRef.current = requestedProvider;
     setProviderId(requestedProvider);
     setBinding(selected);
     if (selected?.model) setModel(selected.model);
-  }, [providerId]);
+  }, []);
+
+  const chooseProvider = (next: string) => {
+    providerRef.current = next;
+    setProviderId(next);
+    const existing = connected.find((item) => item.provider === next) ?? null;
+    setBinding(existing);
+    setModel(existing?.model ?? PROVIDER_OPTIONS.find((item) => item.id === next)?.model ?? "");
+    setSuccessMessage(null);
+    setErrorMessage(null);
+  };
 
   const initialize = useCallback(async () => {
     if (workspaceLoading) return;
@@ -149,13 +170,13 @@ export default function LeahProviderSettings() {
 
       setLeahSessionToken(data.session_token);
       setLeahRole(data.role ?? null);
-      await readProvider(data.session_token, providerId);
+      await readProvider(data.session_token);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Could not load provider settings");
     } finally {
       setLoading(false);
     }
-  }, [providerId, readProvider, workspace?.id, workspaceLoading]);
+  }, [readProvider, workspace?.id, workspaceLoading]);
 
   useEffect(() => {
     void initialize();
@@ -257,6 +278,17 @@ export default function LeahProviderSettings() {
           </AlertDescription>
         </Alert>
 
+        <Alert>
+          <KeyRound className="h-4 w-4" />
+          <AlertTitle>Përdorni AI-në që e keni paguar vetë</AlertTitle>
+          <AlertDescription>
+            Lidhni me LEAH llogarinë tuaj te OpenAI, Anthropic, Gemini ose një AI tjetër: pagesa bëhet
+            drejtpërdrejt te ofruesi, veç nga Pulse AI. Nëse një AI mbetet pa kredite ose çelësi nuk punon,
+            LEAH kalon vetë te AI-ja tjetër që keni lidhur, pa e ndërprerë punën, dhe pronari e adminët
+            marrin njoftim.
+          </AlertDescription>
+        </Alert>
+
         {errorMessage && (
           <Alert variant="destructive" aria-live="assertive">
             <AlertCircle className="h-4 w-4" />
@@ -282,28 +314,29 @@ export default function LeahProviderSettings() {
               <div>
                 <CardTitle className="flex items-center gap-2">
                   <KeyRound className="h-5 w-5" />
-                  {PROVIDER_OPTIONS.find((item) => item.id === providerId)?.label ?? providerId} BYOK
+                  {providerId ? `${PROVIDER_OPTIONS.find((item) => item.id === providerId)?.label ?? providerId} BYOK` : "Connect an AI with your API key"}
                 </CardTitle>
                 <CardDescription className="mt-1">
                   Workspace: {workspace?.name ?? "Unavailable"}
                   {leahRole ? ` · LEAH role: ${leahRole}` : ""}
                 </CardDescription>
               </div>
-              {loading ? <Badge variant="outline">Loading…</Badge> : validationBadge(binding)}
+              {loading ? <Badge variant="outline">Loading…</Badge> : providerId ? validationBadge(binding) : null}
             </div>
           </CardHeader>
 
           <CardContent className="space-y-6">
             <div className="space-y-2">
               <Label htmlFor="leah-provider">AI provider</Label>
-              <select id="leah-provider" value={providerId} onChange={(event) => {
-                const next = event.target.value;
-                setProviderId(next);
-                setModel(PROVIDER_OPTIONS.find((item) => item.id === next)?.model ?? DEFAULT_MODEL);
-                setSuccessMessage(null);
-                setErrorMessage(null);
-              }} disabled={loading || saving} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-                {PROVIDER_OPTIONS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+              {connected.length > 0 && <div className="flex flex-wrap gap-2">
+                <span className="text-xs text-muted-foreground">Connected:</span>
+                {connected.map((item) => <button key={item.provider} type="button" onClick={() => chooseProvider(item.provider)} className={`rounded-full border px-3 py-1 text-xs ${providerId === item.provider ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}>
+                  {PROVIDER_OPTIONS.find((o) => o.id === item.provider)?.label ?? item.provider} · {item.validation_status === "valid" ? "✓" : item.validation_status}
+                </button>)}
+              </div>}
+              <select id="leah-provider" value={providerId} onChange={(event) => chooseProvider(event.target.value)} disabled={loading || saving} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
+                <option value="" disabled>Choose an AI provider to connect…</option>
+                {PROVIDER_OPTIONS.map((item) => <option key={item.id} value={item.id}>{item.label}{connected.some((c) => c.provider === item.id) ? " (connected)" : ""}</option>)}
               </select>
               <p className="text-xs text-muted-foreground">Çelësi ruhet në Vault të workspace-it dhe përdoret nga Pulse AI vetëm pasi testi live të jetë valid.</p>
             </div>
@@ -328,7 +361,7 @@ export default function LeahProviderSettings() {
               </div>
             )}
 
-            <form className="space-y-4" onSubmit={handleSaveAndTest}>
+            {providerId && <form className="space-y-4" onSubmit={handleSaveAndTest}>
               <div className="space-y-2">
                 <Label htmlFor="leah-provider-model">Provider model</Label>
                 <Input
@@ -387,7 +420,7 @@ export default function LeahProviderSettings() {
                   </Button>
                 )}
               </div>
-            </form>
+            </form>}
           </CardContent>
         </Card>
       </div>

@@ -3,6 +3,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { encryptForStorage } from "../_shared/token-utils.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { handlePagePool } from "../_shared/meta-page-pool.ts";
+import { facebookPageChannel, poolPages, type PreparedPage, upsertSocialChannel } from "../_shared/social-channel.ts";
 
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: false });
 const json = (req: Request, body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -18,57 +20,20 @@ type OAuthStateRow = {
   redirect_uri: string;
   business_id: string | null; // R111-C1: Add business_id
   expires_at: string;
+  pending_pages: PendingPage[] | null;
 };
 
-async function upsertSocialChannel(
-  sb: ReturnType<typeof createClient>,
-  input: {
-    userId: string;
-    workspaceId: string;
-    businessId: string; // R111-C1: Add business_id parameter
-    channelType: "facebook" | "instagram";
-    channelName: string;
-    settings: Record<string, unknown>;
-    credentials: Record<string, string>;
-    providerMetadata: Record<string, unknown>;
-  },
-) {
-  const { data: existing, error: findError } = await sb
-    .from("channels")
-    .select("id")
-    .eq("workspace_id", input.workspaceId)
-    .eq("channel_type", input.channelType)
-    .limit(1)
-    .maybeSingle();
-  if (findError) throw findError;
+/** A Facebook Page waiting for the user's choice; its token is already encrypted. */
+type PendingPage = PreparedPage;
 
-  const common = {
-    user_id: input.userId,
-    workspace_id: input.workspaceId,
-    business_id: input.businessId, // R111-C1: Include business_id (REQUIRED)
-    channel_type: input.channelType,
-    channel_name: input.channelName,
-    connection_mode: "professional",
-    account_type: "business",
-    is_enabled: true,
-    connection_status: "connected",
-    last_error: null,
-    settings: input.settings,
-    credentials_encrypted: input.credentials,
-    provider_metadata: input.providerMetadata,
-    updated_at: new Date().toISOString(),
-  };
-
-  if (existing?.id) {
-    const { error } = await sb.from("channels").update(common).eq("id", existing.id).eq("workspace_id", input.workspaceId);
-    if (error) throw error;
-    return existing.id as string;
-  }
-
-  const { data: created, error } = await sb.from("channels").insert(common).select("id").single();
-  if (error || !created) throw error || new Error("Failed to create channel");
-  return created.id as string;
-}
+const publicPage = (p: PendingPage) => ({
+  id: p.id,
+  name: p.name,
+  category: p.category,
+  facebook_user_name: p.facebook_user_name ?? null,
+  instagram_username: p.instagram?.username ?? null,
+  profile_picture_url: p.instagram?.profile_picture_url ?? null,
+});
 
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: getCors(req) });
@@ -87,14 +52,26 @@ serve(async (req: Request) => {
     if (authError || !user) return json(req, { error: "Unauthorized" }, 401);
 
     const body = await req.json() as Record<string, unknown>;
-    const code = String(body.code ?? "").trim();
+
+    // The Owners' Facebook Page list (see _shared/meta-page-pool.ts).
+    const action = String(body.action ?? "");
+    if (action.startsWith("pool_")) {
+      const result = await handlePagePool(sb, user, action, body);
+      return json(req, result.body, result.status);
+    }
+
+    const code =String(body.code ?? "").trim();
     const state = String(body.state ?? "").trim();
     const redirectUri = String(body.redirect_uri ?? "").trim();
-    if (!code || !state || !redirectUri) return json(req, { error: "code, state and redirect_uri are required" }, 400);
+    // Second step of a multi-Page connection: the user picked one of the waiting Pages.
+    const selectedPageId = String(body.page_id ?? "").trim();
+    if (!state || !redirectUri || (!code && !selectedPageId)) {
+      return json(req, { error: "code (or page_id), state and redirect_uri are required" }, 400);
+    }
 
     const { data: oauthState, error: stateError } = await sb
       .from("oauth_states")
-      .select("state,user_id,workspace_id,channel_type,redirect_uri,business_id,expires_at")
+      .select("state,user_id,workspace_id,channel_type,redirect_uri,business_id,expires_at,pending_pages")
       .eq("state", state)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -117,6 +94,41 @@ serve(async (req: Request) => {
       sb.from("workspaces").select("id").eq("id", workspaceId).eq("owner_id", user.id).maybeSingle(),
     ]);
     if (!member && !owned) return json(req, { error: "Forbidden: workspace access changed" }, 403);
+
+    // Connects one Page (already encrypted token) to this workspace's Facebook channel.
+    const connectPage = async (page: PendingPage, pageCount: number) => {
+      const channelId = await upsertSocialChannel(sb, {
+        userId: user.id,
+        workspaceId,
+        businessId, // R111-C1: Pass business_id
+        // The channel name carries the Facebook account name, to tell logins apart.
+        ...facebookPageChannel(page),
+      });
+      await sb.from("oauth_states").delete().eq("state", state).eq("user_id", user.id);
+      return json(req, {
+        ok: true,
+        channel_type: "facebook",
+        channel_id: channelId,
+        display_name: page.name ?? "Facebook",
+        username: page.name ?? "Facebook",
+        page_id: page.id,
+        page_count: pageCount,
+        selection_strategy: pageCount > 1 ? "user_selected" : "single_page",
+        instagram_account_id: page.instagram?.id ?? null,
+        instagram_username: page.instagram?.username ?? null,
+        profile_picture_url: page.instagram?.profile_picture_url ?? null,
+      });
+    };
+
+    if (selectedPageId) {
+      const waiting = stateRow.pending_pages ?? [];
+      if (stateRow.channel_type !== "facebook" || waiting.length === 0) {
+        return json(req, { error: "No Pages are waiting for a choice; reconnect from Channels" }, 400);
+      }
+      const chosen = waiting.find((p) => p.id === selectedPageId);
+      if (!chosen) return json(req, { error: "That Page was not part of this authorization" }, 400);
+      return await connectPage(chosen, waiting.length);
+    }
 
     if (stateRow.channel_type === "facebook") {
       const appId = Deno.env.get("META_APP_ID");
@@ -145,62 +157,98 @@ serve(async (req: Request) => {
       const userAccessToken = String(longData.access_token || exchange.access_token);
 
       const userUrl = new URL(`https://graph.facebook.com/${graphVersion}/me`);
-      userUrl.searchParams.set("fields", "id");
+      userUrl.searchParams.set("fields", "id,name");
       const userRes = await fetch(userUrl, { headers: { Authorization: `Bearer ${userAccessToken}` } });
-      const facebookUser = await userRes.json() as { id?: string; error?: { message?: string } };
+      const facebookUser = await userRes.json() as { id?: string; name?: string; error?: { message?: string } };
       if (!userRes.ok || !facebookUser.id) {
         throw new Error(facebookUser.error?.message || "Unable to resolve Facebook user identity");
       }
       const facebookUserId = String(facebookUser.id);
 
+      const pageFields = "id,name,access_token,category,tasks,instagram_business_account{id,username,name,profile_picture_url}";
       const pagesUrl = new URL(`https://graph.facebook.com/${graphVersion}/me/accounts`);
-      pagesUrl.searchParams.set("fields", "id,name,access_token,category,tasks,instagram_business_account{id,username,name,profile_picture_url}");
+      pagesUrl.searchParams.set("fields", pageFields);
+      pagesUrl.searchParams.set("limit", "100");
       const pagesRes = await fetch(pagesUrl, { headers: { Authorization: `Bearer ${userAccessToken}` } });
       const pagesData = await pagesRes.json() as { data?: Array<Record<string, any>>; error?: { message?: string } };
       if (!pagesRes.ok) throw new Error(pagesData.error?.message || "Unable to list Facebook Pages");
       const pages = pagesData.data ?? [];
+
+      // Pages owned through a business portfolio are granted in the login dialog
+      // but /me/accounts may leave them out. The token's granular scopes name
+      // every granted Page; fetch the missing ones one by one.
+      try {
+        const debugUrl = new URL(`https://graph.facebook.com/${graphVersion}/debug_token`);
+        debugUrl.searchParams.set("input_token", userAccessToken);
+        debugUrl.searchParams.set("access_token", `${appId}|${appSecret}`);
+        const debugRes = await fetch(debugUrl, { headers: { Accept: "application/json" } });
+        const debug = await debugRes.json() as { data?: { granular_scopes?: Array<{ scope: string; target_ids?: string[] }> } };
+        const grantedIds = new Set<string>();
+        for (const g of debug.data?.granular_scopes ?? []) {
+          if (g.scope.startsWith("pages_")) for (const id of g.target_ids ?? []) grantedIds.add(String(id));
+        }
+        const known = new Set(pages.map((p) => String(p.id)));
+        for (const id of grantedIds) {
+          if (known.has(id)) continue;
+          const pageUrl = new URL(`https://graph.facebook.com/${graphVersion}/${id}`);
+          // "tasks" exists only on /me/accounts edges, not on the Page node.
+          pageUrl.searchParams.set("fields", pageFields.replace(",tasks", ""));
+          const pageRes = await fetch(pageUrl, { headers: { Authorization: `Bearer ${userAccessToken}` } });
+          const page = await pageRes.json() as Record<string, any>;
+          if (pageRes.ok && page.id) pages.push(page);
+          else console.warn("granted page not readable", id, page?.error?.message);
+        }
+      } catch (e) {
+        console.warn("debug_token lookup failed", (e as Error).message);
+      }
       if (pages.length === 0) return json(req, { error: "No manageable Facebook Page was returned by Meta" }, 400);
 
-      // Current product model stores one professional Facebook connection per workspace.
-      // Use the first Page returned by Meta and report page_count so the UI can surface
-      // an explicit selector in a later multi-page enhancement without storing user tokens.
-      const page = pages[0];
-      if (!page.id || !page.access_token) return json(req, { error: "Selected Facebook Page did not include an access token" }, 400);
+      const usable = pages.filter((p) => p.id && p.access_token);
+      if (usable.length === 0) return json(req, { error: "Meta did not return a Page access token" }, 400);
+      const prepared: PendingPage[] = await Promise.all(usable.map(async (p) => ({
+        id: String(p.id),
+        name: p.name ? String(p.name) : null,
+        category: p.category ? String(p.category) : null,
+        token: await encryptForStorage(String(p.access_token)),
+        facebook_user_id: facebookUserId,
+        facebook_user_name: facebookUser.name ? String(facebookUser.name) : null,
+        instagram: p.instagram_business_account?.id ? {
+          id: String(p.instagram_business_account.id),
+          username: p.instagram_business_account.username ?? null,
+          name: p.instagram_business_account.name ?? null,
+          profile_picture_url: p.instagram_business_account.profile_picture_url ?? null,
+        } : null,
+      })));
 
-      const pageAccessToken = await encryptForStorage(String(page.access_token));
-      const instagramAccount = page.instagram_business_account ?? null;
-      const channelId = await upsertSocialChannel(sb, {
-        userId: user.id,
-        workspaceId,
-        businessId, // R111-C1: Pass business_id
-        channelType: "facebook",
-        channelName: String(page.name || "Facebook"),
-        settings: {
-          page_id: String(page.id),
-          instagram_account_id: instagramAccount?.id ? String(instagramAccount.id) : null,
-        },
-        credentials: { page_access_token: pageAccessToken },
-        providerMetadata: {
-          page_name: page.name ?? null,
-          page_category: page.category ?? null,
-          instagram_username: instagramAccount?.username ?? null,
-          oauth_provider: "facebook",
-          facebook_user_id: facebookUserId,
-        },
-      });
+      // The Owners (super_admin) load every Page into one shared list and later
+      // give each business its own Page from the "Faqet Facebook" screen.
+      const { data: isOwner } = await sb.rpc("has_role", { _user_id: user.id, _role: "super_admin" });
+      if (isOwner) {
+        const pooled = await poolPages(sb, user.id, prepared);
+        await sb.from("oauth_states").delete().eq("state", state).eq("user_id", user.id);
+        return json(req, {
+          ok: true,
+          channel_type: "facebook",
+          pooled: true,
+          page_count: prepared.length,
+          refreshed_channels: pooled.refreshed,
+          facebook_user_name: facebookUser.name ?? null,
+        });
+      }
 
-      await sb.from("oauth_states").delete().eq("state", state).eq("user_id", user.id);
+      if (prepared.length === 1) return await connectPage(prepared[0], 1);
+
+      // Several Pages: keep them (tokens encrypted, server-only table) and let the user choose.
+      const { error: pendingError } = await sb.from("oauth_states")
+        .update({ pending_pages: prepared, expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString() })
+        .eq("state", state).eq("user_id", user.id);
+      if (pendingError) throw pendingError;
       return json(req, {
         ok: true,
+        needs_page_selection: true,
         channel_type: "facebook",
-        channel_id: channelId,
-        display_name: page.name ?? "Facebook",
-        username: page.name ?? "Facebook",
-        page_id: page.id,
-        page_count: pages.length,
-        selection_strategy: pages.length > 1 ? "first_managed_page" : "single_page",
-        instagram_account_id: instagramAccount?.id ?? null,
-        profile_picture_url: instagramAccount?.profile_picture_url ?? null,
+        state,
+        pages: prepared.map(publicPage),
       });
     }
 
@@ -243,6 +291,7 @@ serve(async (req: Request) => {
       businessId, // R111-C1: Pass business_id
       channelType: "instagram",
       channelName: String(profile.name || profile.username || "Instagram"),
+      matchKey: "instagram_account_id",
       settings: { instagram_account_id: String(profile.id) },
       credentials: { access_token: await encryptForStorage(accessToken) },
       providerMetadata: {

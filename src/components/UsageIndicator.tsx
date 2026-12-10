@@ -1,6 +1,7 @@
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { useTr } from "@/lib/uiSq";
 
 interface UsageIndicatorProps {
   label: string;
@@ -10,6 +11,7 @@ interface UsageIndicatorProps {
 }
 
 export const UsageIndicator = ({ label, current, limit, className }: UsageIndicatorProps) => {
+  const tr = useTr();
   const isUnlimited = limit === -1;
   const percentage = isUnlimited ? 0 : Math.min(Math.round((current / limit) * 100), 100);
   const isNear = percentage >= 80;
@@ -37,7 +39,7 @@ export const UsageIndicator = ({ label, current, limit, className }: UsageIndica
         />
       )}
       {isAt && (
-        <Badge variant="destructive" className="text-xs">Limit reached</Badge>
+        <Badge variant="destructive" className="text-xs">{tr("Limit reached")}</Badge>
       )}
     </div>
   );

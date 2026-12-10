@@ -51,6 +51,7 @@ const Leads = lazy(() => import("./pages/Leads"));
 const Keywords = lazy(() => import("./pages/Keywords"));
 const Channels = lazy(() => import("./pages/Channels"));
 const OAuthCallback = lazy(() => import("./pages/OAuthCallback"));
+const FaqetFacebook = lazy(() => import("./pages/FaqetFacebook"));
 const ConnectionsHub = lazy(() => import("./pages/ConnectionsHub"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const Subscription = lazy(() => import("./pages/Subscription"));
@@ -66,6 +67,7 @@ const CompetitorIntelligence = lazy(() => import("./pages/CompetitorIntelligence
 const PartnerDashboard = lazy(() => import("./pages/PartnerDashboard"));
 const SessionSecurity = lazy(() => import("./pages/SessionSecurity"));
 const LeahProviderSettings = lazy(() => import("./pages/LeahProviderSettings"));
+const LeahPlugins = lazy(() => import("./pages/LeahPlugins"));
 const LeahChatRuntime = lazy(() => import("./pages/LeahChatRuntime"));
 const CRM = lazy(() => import("./pages/CRM"));
 const Helpdesk = lazy(() => import("./pages/Helpdesk"));
@@ -297,6 +299,7 @@ const App = () => (
                 <Route path="/leads" element={<PermissionPage permission="canViewCRM"><Leads /></PermissionPage>} />
                 <Route path="/keywords" element={<PermissionPage permission="canViewAnalytics"><Keywords /></PermissionPage>} />
                 <Route path="/channels" element={<PermissionPage permission="canConnectChannels"><Channels /></PermissionPage>} />
+                <Route path="/faqet-facebook" element={<ProtectedPage><FaqetFacebook /></ProtectedPage>} />
                 <Route path="/connections" element={<PermissionPage permission="canConnectChannels"><ConnectionsHub /></PermissionPage>} />
                 <Route path="/connected-accounts" element={<PermissionPage permission="canConnectChannels"><ConnectedAccounts /></PermissionPage>} />
                 <Route path="/analytics" element={<PermissionPage permission="canViewAnalytics"><Analytics /></PermissionPage>} />
@@ -304,7 +307,8 @@ const App = () => (
                 <Route path="/partner" element={<ProtectedPage><PartnerDashboard /></ProtectedPage>} />
                 <Route path="/session-security" element={<ProtectedPage><SessionSecurity /></ProtectedPage>} />
                 <Route path="/leah" element={<ProtectedPage><LeahChatRuntime /></ProtectedPage>} />
-                <Route path="/leah/providers" element={<AdminPage><LeahProviderSettings /></AdminPage>} />
+                <Route path="/leah/providers" element={<ProtectedPage><LeahProviderSettings /></ProtectedPage>} />
+                <Route path="/leah/plugins" element={<AdminPage><LeahPlugins /></AdminPage>} />
                 {/* Rikthyer: këto rrugë u hoqën gabimisht më 2026-09-05 (commit 9cea05b5) – faqet dhe menuja ekzistonin */}
                 <Route path="/competitor-intelligence" element={<PermissionPage permission="canViewAnalytics"><CompetitorIntelligence /></PermissionPage>} />
                 <Route path="/seo-audit" element={<PermissionPage permission="canViewAnalytics"><SEOAudit /></PermissionPage>} />

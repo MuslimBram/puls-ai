@@ -13,11 +13,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useIsAdmin, useAdminData, useAdminActions } from "@/hooks/useAdmin";
 import { useAdminPartners } from "@/hooks/useAdminPartners";
 import { Navigate } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
+import { AdminLeadsGrouped } from "@/components/admin/AdminLeadsGrouped";
+import { AdminOwnerPackages } from "@/components/admin/AdminOwnerPackages";
+import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { Users, Building2, Target, Radio, DollarSign, Save, Activity, Rocket, Shield, Briefcase, Wallet, AlertTriangle, Server, ListChecks, Skull, ScanSearch, FileText, Handshake, CheckCircle, XCircle, Ban, RotateCcw, ShieldPlus, Globe, Plug } from "lucide-react";
 import { format } from "date-fns";
 import { AdminSystemHealth } from "@/components/AdminSystemHealth";
 import { AdminLaunchControls } from "@/components/AdminLaunchControls";
 import { AdminCommissionManager } from "@/components/AdminCommissionManager";
+import { AdminReferralReview } from "@/components/AdminReferralReview";
 import { AdminRefundPanel } from "@/components/AdminRefundPanel";
 import { BusinessReviewQueue } from "@/components/BusinessReviewQueue";
 import { AdminFreelancerPanel } from "@/components/AdminFreelancerPanel";
@@ -35,8 +40,11 @@ import { AdminPaymentHealthPanel } from "@/components/AdminPaymentHealthPanel";
 const Admin = () => {
   const { isAdmin, isLoading: roleLoading } = useIsAdmin();
   const { profiles, businesses, leads, channels, subscriptions, auditLogs, isLoading } = useAdminData();
-  const { suspendUser, resetUsage, updatePlan } = useAdminActions();
+  const { suspendUser, resetUsage } = useAdminActions();
   const { partners, approvePartner, rejectPartner } = useAdminPartners();
+  const { user: currentUser } = useAuth();
+  const currentUserId = currentUser?.id;
+  const { isSuperAdmin } = useRolePermissions();
 
   if (roleLoading) {
     return (
@@ -141,6 +149,7 @@ const Admin = () => {
               <DollarSign className="h-3 w-3 mr-1" />
               Commissions
             </TabsTrigger>
+            <TabsTrigger value="referrals">Referral review</TabsTrigger>
             <TabsTrigger value="health">
               <Activity className="h-3 w-3 mr-1" />
               Health
@@ -221,18 +230,24 @@ const Admin = () => {
                               {isSuspended && <Badge variant="destructive" className="text-xs">Suspended</Badge>}
                               {sub && <Badge variant="secondary" className="text-xs">{sub.plan}</Badge>}
                             </div>
-                            <p className="text-xs text-muted-foreground">{p.user_id}</p>
+                            <p className="text-xs text-muted-foreground">{(p as any).email || p.user_id}</p>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="text-xs text-muted-foreground">{format(new Date(p.created_at), "MMM d, yyyy")}</span>
-                            <Button
-                              variant={isSuspended ? "outline" : "destructive"}
-                              size="sm"
-                              onClick={() => suspendUser.mutate({ userId: p.user_id, suspend: !isSuspended })}
-                            >
-                              <Ban className="h-3 w-3 mr-1" />
-                              {isSuspended ? "Reactivate" : "Suspend"}
-                            </Button>
+                            <span className="text-xs text-muted-foreground">Registered {format(new Date(p.created_at), "MMM d, yyyy")}</span>
+                            {/* Nobody can suspend their own account from here. */}
+                            {p.user_id !== currentUserId && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  if (!isSuspended && !window.confirm(`Suspend ${(p as any).email || p.full_name || p.user_id}?`)) return;
+                                  suspendUser.mutate({ userId: p.user_id, suspend: !isSuspended });
+                                }}
+                              >
+                                <Ban className="h-3 w-3 mr-1" />
+                                {isSuspended ? "Reactivate" : "Suspend"}
+                              </Button>
+                            )}
                             <Button
                               variant="outline"
                               size="sm"
@@ -328,25 +343,7 @@ const Admin = () => {
           </TabsContent>
 
           <TabsContent value="leads">
-            <Card>
-              <CardContent className="pt-4">
-                {leads.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">No leads</p>
-                ) : (
-                  <div className="space-y-2">
-                    {leads.slice(0, 50).map((l) => (
-                      <div key={l.id} className="flex items-center justify-between rounded-lg border border-border p-3">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm text-foreground line-clamp-1">{l.message_content}</p>
-                          <p className="text-xs text-muted-foreground">{l.source_name}</p>
-                        </div>
-                        <Badge variant="secondary">{Math.round(Number(l.intent_score) * 100)}%</Badge>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+            <AdminLeadsGrouped leads={leads as any} businesses={businesses as any} />
           </TabsContent>
 
           <TabsContent value="channels">
@@ -358,12 +355,20 @@ const Admin = () => {
                   <div className="space-y-2">
                     {channels.map((ch) => (
                       <div key={ch.id} className="flex items-center justify-between rounded-lg border border-border p-3">
-                        <span className="text-sm font-medium text-foreground">{ch.channel_name}</span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground">{ch.channel_name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {(businesses as any[]).find((b) => b.workspace_id === (ch as any).workspace_id)?.business_name || "Biznes pa profil"}
+                          </p>
+                        </div>
                         <div className="flex items-center gap-2">
                           <Badge variant="secondary">{ch.channel_type}</Badge>
-                          <Badge variant={ch.is_enabled ? "default" : "outline"}>
-                            {ch.is_enabled ? "Active" : "Disabled"}
-                          </Badge>
+                          {/* "Active" only when the channel is enabled AND really connected. */}
+                          {ch.is_enabled && (ch as any).connection_status === "connected" ? (
+                            <Badge>Connected</Badge>
+                          ) : (
+                            <Badge variant="outline">{!ch.is_enabled ? "Disabled" : "Not connected"}</Badge>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -378,59 +383,12 @@ const Admin = () => {
           </TabsContent>
 
           <TabsContent value="subscriptions">
-            <Card>
-              <CardContent className="pt-4">
-                {subscriptions.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">No subscriptions</p>
-                ) : (
-                  <div className="space-y-2">
-                    {subscriptions.map((s) => (
-                      <div key={s.id} className="flex items-center justify-between rounded-lg border border-border p-3">
-                        <div>
-                          <span className="text-xs text-muted-foreground block">{s.user_id}</span>
-                          <div className="flex items-center gap-2 mt-1">
-                            <Badge>{s.plan}</Badge>
-                            <Badge variant="outline">{s.subscription_status}</Badge>
-                            <span className="text-xs text-muted-foreground">
-                              {s.leads_used}/{s.leads_limit} leads · {s.ai_replies_today} AI today
-                            </span>
-                          </div>
-                          {s.trial_end && (
-                            <span className="text-xs text-muted-foreground">Trial ends: {format(new Date(s.trial_end), "MMM d")}</span>
-                          )}
-                          {s.grace_period_end && (
-                            <span className="text-xs text-destructive ml-2">Grace: {format(new Date(s.grace_period_end), "MMM d")}</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Select
-                            value={s.plan}
-                            onValueChange={(plan) => updatePlan.mutate({ userId: s.user_id, plan })}
-                          >
-                            <SelectTrigger className="w-32 h-8 text-xs">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="standard">Standard</SelectItem>
-                              <SelectItem value="professional">Professional</SelectItem>
-                              <SelectItem value="advanced">Advanced</SelectItem>
-                              <SelectItem value="enterprise">Enterprise</SelectItem>
-                            </SelectContent>
-                          </Select>
-                          <Button aria-label="Reset"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => resetUsage.mutate(s.user_id)}
-                          >
-                            <RotateCcw className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+            <AdminOwnerPackages
+              subscriptions={subscriptions as any}
+              profiles={profiles as any}
+              isOwner={isSuperAdmin}
+              onResetUsage={(userId) => resetUsage.mutate(userId)}
+            />
           </TabsContent>
 
           <TabsContent value="enterprise">
@@ -477,6 +435,10 @@ const Admin = () => {
 
           <TabsContent value="commissions">
             <AdminCommissionManager />
+          </TabsContent>
+
+          <TabsContent value="referrals">
+            <AdminReferralReview />
           </TabsContent>
 
           <TabsContent value="health">

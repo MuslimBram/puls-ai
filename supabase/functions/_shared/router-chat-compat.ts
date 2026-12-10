@@ -38,6 +38,27 @@ function stripCodeFence(value: string): string {
     .trim();
 }
 
+// Some models wrap the JSON in a sentence or a fenced block in the middle of
+// the text. Try the whole text first, then the outermost {...} or [...].
+export function parseJsonLoose(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (first) {
+    const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenced) {
+      try { return JSON.parse(fenced[1].trim()); } catch { /* try braces */ }
+    }
+    for (const [open, close] of [["{", "}"], ["[", "]"]] as const) {
+      const start = text.indexOf(open);
+      const end = text.lastIndexOf(close);
+      if (start !== -1 && end > start) {
+        try { return JSON.parse(text.slice(start, end + 1)); } catch { /* next */ }
+      }
+    }
+    throw first;
+  }
+}
+
 function selectedTool(request: ChatRequest): FunctionTool | null {
   if (!request.tools?.length) return null;
 
@@ -124,7 +145,7 @@ export async function routerChatCompletion(
   if (tool) {
     const cleaned = stripCodeFence(content);
     try {
-      const parsed = JSON.parse(cleaned);
+      const parsed = parseJsonLoose(cleaned);
       toolCalls = [{
         id: `router_${crypto.randomUUID()}`,
         type: "function",

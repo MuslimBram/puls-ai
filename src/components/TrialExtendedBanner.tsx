@@ -3,6 +3,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Gift } from "lucide-react";
+import { useSq } from "@/lib/uiSq";
 
 /**
  * Banner shown on dashboard if the user's trial was auto-extended.
@@ -10,6 +11,7 @@ import { Gift } from "lucide-react";
  */
 export const TrialExtendedBanner = () => {
   const { user } = useAuth();
+  const sq = useSq();
   const [extension, setExtension] = useState<{ days: number; newEnd: string } | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
@@ -36,8 +38,8 @@ export const TrialExtendedBanner = () => {
         <div className="flex items-center gap-3">
           <Gift className="h-5 w-5 text-primary" />
           <div>
-            <div className="text-sm font-semibold">Your trial was extended by {extension.days} days 🎁</div>
-            <div className="text-xs text-muted-foreground">New end date: {extension.newEnd}</div>
+            <div className="text-sm font-semibold">{sq ? `Prova juaj u zgjat me ${extension.days} ditë 🎁` : `Your trial was extended by ${extension.days} days 🎁`}</div>
+            <div className="text-xs text-muted-foreground">{sq ? "Data e re e mbarimit" : "New end date"}: {extension.newEnd}</div>
           </div>
         </div>
         <button

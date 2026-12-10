@@ -10,6 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useInbox, InboxFilters } from "@/hooks/useInbox";
+import { supabase } from "@/integrations/supabase/client";
+import { buildInboxConversation } from "@/lib/inboxConversation";
 import { useLeads } from "@/hooks/useLeads";
 import { AIContextPanel } from "@/components/AIContextPanel";
 import { CustomerIntelligenceProfile } from "@/components/CustomerIntelligenceProfile";
@@ -17,7 +19,7 @@ import { Inbox as InboxIcon, Search, Star, MessageSquare, ChevronLeft, ChevronRi
 import { IntentBadge, INTENT_TYPE_OPTIONS } from "@/components/IntentBadge";
 import { toast } from "@/components/ui/sonner";
 import { format } from "date-fns";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { CoachTour } from "@/components/CoachTour";
 import { useSendMessage } from "@/hooks/useSendMessage";
 
@@ -50,6 +52,34 @@ const Inbox = () => {
       markThreadRead.mutate(conversation.id);
     }
   };
+
+  // Hap direkt bisedën kur vjen nga dashboard-i: /inbox?thread=<id>
+  const [searchParams, setSearchParams] = useSearchParams();
+  const threadParam = searchParams.get("thread");
+  useEffect(() => {
+    if (!threadParam || isLoading) return;
+    let cancelled = false;
+    const openThread = async () => {
+      let target: any = conversations.find((c: any) => c.id === threadParam);
+      if (!target) {
+        // Biseda mund të jetë më e vjetër se faqja e parë: merre veçmas.
+        const { data } = await supabase
+          .from("conversation_threads")
+          .select("*, inbox_messages(*)")
+          .eq("id", threadParam)
+          .maybeSingle();
+        if (data) target = buildInboxConversation(data);
+      }
+      if (cancelled) return;
+      if (target && target.messages?.length > 0) handleOpen(target);
+      else toast.error(tr("Conversation not found"));
+      searchParams.delete("thread");
+      setSearchParams(searchParams, { replace: true });
+    };
+    openThread();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadParam, isLoading]);
 
   const handleChannelReply = async () => {
     const message = replyText.trim();
