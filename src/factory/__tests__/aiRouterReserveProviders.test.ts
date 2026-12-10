@@ -49,3 +49,9 @@ describe("AI router reserve providers (OpenRouter, Cerebras, Grok)", () => {
     expect(router).toContain('cerebras: "CEREBRAS_RESERVE", openrouter: "OPENROUTER_RESERVE"');
   });
 });
+
+describe("Grok key fallback", () => {
+  it("reads XAI_API_KEY when GROK_API_KEY is not set", () => {
+    expect(router).toContain('keyEnv: "GROK_API_KEY", keyEnvFallback: "XAI_API_KEY"');
+  });
+});
