@@ -65,7 +65,8 @@ const PROVIDERS = {
   GROK_FAST: {
     name: "Grok 4.1 Fast", costIn: 0.20, costOut: 0.50,
     endpoint: "https://api.x.ai/v1/chat/completions",
-    model: "grok-3-fast", keyEnv: "GROK_API_KEY", type: "openai_compat",
+    model: "grok-3-fast", keyEnv: "GROK_API_KEY", keyEnvFallback: "XAI_API_KEY",
+    type: "openai_compat",
   },
   // Reserve providers: appended AFTER every chain and used only when the
   // earlier candidates fail. Skipped quietly when their secret is not set.
