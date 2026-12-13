@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   activitySlots,
+  isNearDuplicateTitle,
+  titleTokens,
   busiestPlatform,
   nextOccurrence,
   recommendSlot,
@@ -69,5 +71,26 @@ describe("AI Scanner – ku dhe kur", () => {
 
   it("heq email-et dhe numrat e telefonit", () => {
     expect(redactPersonalData("Më shkruani te ana@test.al ose +355 69 123 4567")).toBe("Më shkruani te [email] ose [telefon]");
+  });
+});
+
+describe("AI Scanner – sugjerime të dyfishta", () => {
+  it("njeh tituj pothuajse të njëjtë nga e njëjta bazë", () => {
+    expect(isNearDuplicateTitle("Boost Sales with AI‑Powered CRM Integration", "Boost Your Sales with AI‑Powered CRM")).toBe(true);
+    expect(
+      isNearDuplicateTitle(
+        "Discover Unified Inbox for Seamless Customer Conversations",
+        "Discover the Unified Inbox for Seamless Customer Conversations",
+      ),
+    ).toBe(true);
+  });
+
+  it("nuk i ngatërron temat e ndryshme", () => {
+    expect(isNearDuplicateTitle("Unified Inbox Demo", "Gain Real‑Time Business Insights")).toBe(false);
+    expect(isNearDuplicateTitle("Automate Follow‑Ups & Save Time", "Boost Sales with AI‑Powered CRM")).toBe(false);
+  });
+
+  it("injoron shenjat, shkronjat e mëdha dhe theksat", () => {
+    expect(titleTokens("Ofertë: Çmime të Reja!")).toEqual(new Set(["oferte", "cmime", "reja"]));
   });
 });

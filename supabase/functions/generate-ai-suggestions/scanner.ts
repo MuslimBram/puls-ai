@@ -31,6 +31,7 @@ import {
   loadAudienceMessages,
   loadScheduleSlots,
   recommendSlot,
+  isNearDuplicateTitle,
   redactPersonalData,
   activitySlots,
   type AudienceMessage,
@@ -43,6 +44,8 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const INVOCATION_BUDGET_MS = 125_000; // nën kufirin e edge function
 const CALL_TIMEOUT_MS = 70_000;
 const AUDIENCE_WINDOW_DAYS = 30;
+/** Sa sugjerime postimesh mund të presin vendim njëkohësisht për një workspace. */
+const MAX_PENDING_SCANNER_POSTS = 12;
 const MAX_MESSAGES_TO_MODEL = 80;
 
 interface DueWorkspace {
@@ -495,23 +498,34 @@ async function savePostSuggestions(
 ): Promise<number> {
   if (!posts.length) return 0;
 
-  // Mos përsërit një sugjerim që pret ende vendim.
+  // Mos përsërit një sugjerim që pret ende vendim (as me fjalë pak të ndryshme)
+  // dhe mos e mbush radhën: sugjerimet e vjetra duhen vendosur para se të vijnë të reja.
   const { data: existing } = await sb
     .from("ai_suggested_actions")
-    .select("title")
+    .select("title, action_payload")
     .eq("workspace_id", ws.workspace_id)
     .eq("action_type", "suggest_post")
+    .eq("source_signal", "ai-scanner")
     .eq("status", "pending")
     .gte("created_at", new Date(Date.now() - 14 * 86400_000).toISOString());
-  const pendingTitles = new Set((existing ?? []).map((r: { title: string }) => r.title.trim().toLowerCase()));
+  const pending = (existing ?? []) as Array<{ title: string; action_payload: { recommended_at?: string | null } | null }>;
+  if (pending.length >= MAX_PENDING_SCANNER_POSTS) {
+    console.log(`ai-scanner: ${ws.workspace_id} ka ${pending.length} sugjerime në pritje; nuk krijohen të reja.`);
+    return 0;
+  }
+  const seenTitles = pending.map((r) => r.title);
 
   const now = new Date();
-  const taken = new Set<string>();
+  // Orët që sugjerimet në pritje i kanë zënë tashmë, që të reja të mos bien mbi to.
+  const taken = new Set<string>(
+    pending.map((r) => r.action_payload?.recommended_at).filter((v): v is string => typeof v === "string"),
+  );
   const rows = [];
   for (const p of posts) {
     const title = String(p.title ?? "").trim().slice(0, 200);
     const caption = String(p.caption ?? "").trim();
-    if (!title || !caption || pendingTitles.has(title.toLowerCase())) continue;
+    if (!title || !caption || seenTitles.some((t) => isNearDuplicateTitle(t, title))) continue;
+    seenTitles.push(title);
 
     const requested = String(p.platform ?? "").toLowerCase().replace(/^x$/, "twitter");
     const platform = platforms.includes(requested) ? requested : busiestPlatform(platforms, messages);
