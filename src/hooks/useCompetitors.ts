@@ -122,10 +122,12 @@ export const useScanCompetitor = () => {
 export const useScheduledCompetitorScan = () => {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { workspace } = useWorkspace();
   return useMutation({
     mutationFn: async () => {
+      if (!workspace?.id) throw new Error("Workspace is required");
       const { data, error } = await supabase.functions.invoke("analyze-competitor", {
-        body: { action: "scheduled_scan" },
+        body: { action: "scheduled_scan", workspace_id: workspace.id },
       });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);

@@ -34,13 +34,41 @@ serve(async (req) => {
     // ===== SCHEDULED SCAN: scan all active competitors =====
     if (action === "scheduled_scan" || (!action && !competitor_id)) {
       console.log("Running scheduled competitor scan...");
-      
-      // Get all active competitors with website URLs
-      const { data: competitors, error: compErr } = await supabase
+
+      // Two ways in: the cron secret (all workspaces) or a signed-in user (own workspace only).
+      // Without either, anyone could burn Firecrawl credits across every business.
+      const isCron = hasCronSecretHeader(req);
+      const scopeWorkspaceId: string | null = typeof body.workspace_id === "string" ? body.workspace_id : null;
+      if (!isCron) {
+        if (!userId) {
+          return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            status: 401,
+            headers: { ...getCors(req), "Content-Type": "application/json" },
+          });
+        }
+        if (!scopeWorkspaceId) throw new Error("workspace_id required");
+        const { data: allowed, error: roleErr } = await supabase.rpc("has_workspace_role_for_user", {
+          _user_id: userId,
+          _workspace_id: scopeWorkspaceId,
+          _roles: ["owner", "admin", "member"],
+        });
+        if (roleErr) throw roleErr;
+        if (!allowed) {
+          return new Response(JSON.stringify({ error: "Forbidden" }), {
+            status: 403,
+            headers: { ...getCors(req), "Content-Type": "application/json" },
+          });
+        }
+      }
+
+      // Get active competitors with website URLs (one workspace for users, all for cron)
+      let compQuery = supabase
         .from("competitors")
         .select("*")
         .eq("is_active", true)
         .not("website_url", "is", null);
+      if (!isCron) compQuery = compQuery.eq("workspace_id", scopeWorkspaceId!);
+      const { data: competitors, error: compErr } = await compQuery;
       
       if (compErr) throw compErr;
       if (!competitors?.length) {
