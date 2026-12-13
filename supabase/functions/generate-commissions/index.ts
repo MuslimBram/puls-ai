@@ -34,7 +34,10 @@ serve(async (req) => {
 
   try {
     // Keep referral lifecycle statuses in sync first.
-    await supabase.rpc("sync_referral_statuses").catch(() => {});
+    // Best effort: a PostgREST builder has no .catch(), so the old
+    // catch-chained call threw and the whole job returned 500.
+    const { error: syncErr } = await supabase.rpc("sync_referral_statuses");
+    if (syncErr) console.warn("[GENERATE-COMMISSIONS] sync_referral_statuses:", syncErr.message);
 
     // 1. All workspaces with a partner referrer.
     const { data: referredWorkspaces, error: wsErr } = await supabase
