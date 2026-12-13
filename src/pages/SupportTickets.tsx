@@ -1,4 +1,6 @@
-import { useTr } from "@/lib/uiSq";
+import { useSq, useTr } from "@/lib/uiSq";
+import { useSearchParams } from "react-router-dom";
+import { TELEPHONY_PROVIDERS } from "@/config/telephonyProviders";
 import { useState } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +20,19 @@ const statusColor = (s: string) => ({
 
 export default function SupportTickets() {
   const tr = useTr();
+  const sq = useSq();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const service = searchParams.get("request");
+  const managedRequest = service === "call-center" || service === "ads" || service === "third-party";
+  const serviceName = service === "call-center"
+    ? "Call Center"
+    : service === "ads"
+      ? "Ads"
+      : sq ? "shërbim nga palë e tretë" : "third-party service";
+  const managedSubject = sq ? `Kërkesë për ${serviceName}` : `Managed service request: ${serviceName}`;
+  const providers = service === "call-center"
+    ? TELEPHONY_PROVIDERS.map(({ label }) => label)
+    : service === "ads" ? ["Meta Ads", "Google Ads"] : [];
   const { data: tickets = [], isLoading } = useMyTickets();
   const submit = useSubmitTicket();
   const reply = useReplyTicket();
@@ -26,14 +41,38 @@ export default function SupportTickets() {
   const [selected, setSelected] = useState<string | null>(null);
   const [form, setForm] = useState({ subject: "", description: "", category: "general", priority: "normal" });
   const [replyBody, setReplyBody] = useState("");
+  const [requestedProvider, setRequestedProvider] = useState("");
 
   const { data: messages = [] } = useTicketMessages(selected);
 
+  const closeRequest = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (!nextOpen && managedRequest) {
+      setRequestedProvider("");
+      setForm({ subject: "", description: "", category: "general", priority: "normal" });
+      const params = new URLSearchParams(searchParams);
+      params.delete("request");
+      setSearchParams(params, { replace: true });
+    }
+  };
+
   const handleSubmit = async () => {
-    if (!form.subject.trim() || !form.description.trim()) return;
-    await submit.mutateAsync(form);
-    setForm({ subject: "", description: "", category: "general", priority: "normal" });
-    setOpen(false);
+    if ((!managedRequest && !form.subject.trim()) || form.description.trim().length < 5) return;
+    try {
+      const result = await submit.mutateAsync(managedRequest
+        ? {
+          subject: requestedProvider ? `${managedSubject} (${requestedProvider})` : managedSubject,
+          description: form.description.trim(),
+          category: "billing",
+          priority: "normal",
+        }
+        : form);
+      setSelected(result?.ticket?.id ?? null);
+      setForm({ subject: "", description: "", category: "general", priority: "normal" });
+      closeRequest(false);
+    } catch {
+      // The ticket mutation displays the error and the form stays open.
+    }
   };
 
   const handleReply = async () => {
@@ -49,50 +88,76 @@ export default function SupportTickets() {
           <div>
             <h1 className="text-2xl font-bold flex items-center gap-2"><LifeBuoy className="h-6 w-6" /> {tr("Support Tickets")}</h1>
             <p className="text-muted-foreground">{tr("Get help from the support team.")}</p>
+            <Button size="sm" variant="link" className="px-0" onClick={() => setSearchParams({ request: "third-party" })}>
+              {sq ? "Kërko shërbim nga palë e tretë" : "Request a third-party service"}
+            </Button>
           </div>
-          <Dialog open={open} onOpenChange={setOpen}>
+          <Dialog open={open || managedRequest} onOpenChange={closeRequest}>
             <DialogTrigger asChild>
               <Button><Plus className="mr-2 h-4 w-4" /> {tr("New Ticket")}</Button>
             </DialogTrigger>
             <DialogContent>
-              <DialogHeader><DialogTitle>{tr("Create Support Ticket")}</DialogTitle></DialogHeader>
+              <DialogHeader><DialogTitle>{managedRequest ? managedSubject : tr("Create Support Ticket")}</DialogTitle></DialogHeader>
               <div className="space-y-3">
-                <div>
-                  <Label>{tr("Subject")}</Label>
-                  <Input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <Label>{tr("Category")}</Label>
-                    <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                {managedRequest && <p className="text-sm text-muted-foreground">
+                  {sq
+                    ? "Dërgo një kërkesë private për ofertë. Shkruaj çfarë të duhet dhe buxhetin e përafërt. Mos vendos fjalëkalime, çelësa API ose të dhëna karte. Dërgimi i kërkesës nuk kryen pagesë."
+                    : "Request a private quote. Describe the service and your estimated budget. Leave out passwords, API keys, and card details. Sending a request does not make a payment."}
+                </p>}
+                {managedRequest && providers.length > 0 && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="managed-service-provider">
+                      {sq ? "Ofruesi (opsional)" : "Provider (optional)"}
+                    </Label>
+                    <Select value={requestedProvider || "any"} onValueChange={(value) => setRequestedProvider(value === "any" ? "" : value)}>
+                      <SelectTrigger id="managed-service-provider"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="general">{tr("General")}</SelectItem>
-                        <SelectItem value="billing">{tr("Billing")}</SelectItem>
-                        <SelectItem value="technical">{tr("Technical")}</SelectItem>
-                        <SelectItem value="bug">{tr("Bug Report")}</SelectItem>
+                        <SelectItem value="any">{sq ? "Më sugjero një ofrues" : "Recommend a provider"}</SelectItem>
+                        {providers.map((provider) => <SelectItem key={provider} value={provider}>{provider}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
+                )}
+                {!managedRequest && <>
                   <div>
-                    <Label>{tr("Priority")}</Label>
-                    <Select value={form.priority} onValueChange={(v) => setForm({ ...form, priority: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="low">Low</SelectItem>
-                        <SelectItem value="normal">{tr("Normal")}</SelectItem>
-                        <SelectItem value="high">{tr("High")}</SelectItem>
-                        <SelectItem value="urgent">{tr("Urgent")}</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <Label>{tr("Subject")}</Label>
+                    <Input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} />
                   </div>
-                </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <Label>{tr("Category")}</Label>
+                      <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="general">{tr("General")}</SelectItem>
+                          <SelectItem value="billing">{tr("Billing")}</SelectItem>
+                          <SelectItem value="technical">{tr("Technical")}</SelectItem>
+                          <SelectItem value="bug">{tr("Bug Report")}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>{tr("Priority")}</Label>
+                      <Select value={form.priority} onValueChange={(v) => setForm({ ...form, priority: v })}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="low">Low</SelectItem>
+                          <SelectItem value="normal">{tr("Normal")}</SelectItem>
+                          <SelectItem value="high">{tr("High")}</SelectItem>
+                          <SelectItem value="urgent">{tr("Urgent")}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </>}
                 <div>
-                  <Label>{tr("Description")}</Label>
-                  <Textarea rows={5} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+                  <Label htmlFor="ticket-description">{tr("Description")}</Label>
+                  <Textarea id="ticket-description" rows={5} maxLength={5000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
                 </div>
-                <Button onClick={handleSubmit} disabled={submit.isPending} className="w-full">
-                  {submit.isPending ? "Submitting..." : "Submit Ticket"}
+                <Button onClick={handleSubmit} disabled={submit.isPending || form.description.trim().length < 5} className="w-full">
+                  {submit.isPending ? tr("Submitting...") : managedRequest
+                    ? (sq ? "Kërko ofertë privatisht" : "Request a private quote")
+                    : tr("Submit Ticket")}
                 </Button>
               </div>
             </DialogContent>

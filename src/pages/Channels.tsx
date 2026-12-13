@@ -1,7 +1,7 @@
 import { useTr } from "@/lib/uiSq";
 import { useState } from "react";
 import { WebhookActivityLogs } from "@/components/webhooks/WebhookActivityLogs";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -19,19 +19,20 @@ import { ChannelOrbitSelector } from "@/components/channels/ChannelOrbitSelector
 import { ValidateWhatsAppButton } from "@/components/channels/ValidateWhatsAppButton";
 import type { PlanKey } from "@/types/monetization";
 import {
-  Globe, Mail, MessageSquare, Plug, Radio, Webhook, Shield,
+  Globe, Mail, MessageSquare, Phone, Plug, Radio, Webhook, Shield,
   type LucideIcon,
 } from "lucide-react";
 
 const CATEGORY_LABELS: Record<string, string> = {
-  messaging: "Messaging", email: "Email", web: "Web", automation: "Automation",
+  messaging: "Messaging", email: "Email", web: "Web", automation: "Automation", telephony: "Call Center",
 };
 const CATEGORY_ICONS: Record<string, LucideIcon> = {
-  messaging: MessageSquare, email: Mail, web: Globe, automation: Webhook,
+  messaging: MessageSquare, email: Mail, web: Globe, automation: Webhook, telephony: Phone,
 };
 
 const Channels = () => {
   const tr = useTr();
+  const navigate = useNavigate();
   const [connectModal, setConnectModal] = useState<{
     channel: ChannelRegistryWithModes | null;
     existingId?: string;
@@ -72,9 +73,18 @@ const Channels = () => {
   const [searchParams] = useSearchParams();
   const initialTab = searchParams.get("tab") || "channels";
 
-  const handleUpgrade = (ch: ConnectedChannel) => {
-    const reg = getRegistryItem(ch.channel_type);
-    if (reg) setConnectModal({ channel: reg, existingId: ch.id, existingMode: ch.connection_mode });
+  const openChannelSetup = (channel: ChannelRegistryWithModes, existing?: ConnectedChannel) => {
+    if (!workspaceCanWrite) return;
+    if (channel.id === "voip") {
+      navigate("/telephony");
+      return;
+    }
+    setConnectModal({ channel, existingId: existing?.id, existingMode: existing?.connection_mode });
+  };
+
+  const handleUpgrade = (channel: ConnectedChannel) => {
+    const item = getRegistryItem(channel.channel_type);
+    if (item) openChannelSetup(item, channel);
   };
 
   return (
@@ -113,14 +123,7 @@ const Channels = () => {
                   items={registryItems}
                   connectedChannels={channels}
                   canAccess={canAccessChannel}
-                  onChoose={(item, existing) => {
-                    if (!workspaceCanWrite) return;
-                    setConnectModal({
-                      channel: item,
-                      existingId: existing?.id,
-                      existingMode: existing?.connection_mode,
-                    });
-                  }}
+                  onChoose={openChannelSetup}
                 />
               </CardContent>
             </Card>
@@ -214,8 +217,8 @@ const Channels = () => {
                                     hasAccess={hasAccess}
                                     minPlanName={minPlanName}
                                     canCreate={!channelLimitReached}
-                                    onConnect={() => setConnectModal({ channel: item })}
-                                    onManage={() => setConnectModal({ channel: item, existingId: existing?.id, existingMode: existing?.connection_mode })}
+                                    onConnect={() => openChannelSetup(item)}
+                                    onManage={() => openChannelSetup(item, existing)}
                                     onUpgrade={() => window.location.href = '/pricing'}
                                   />
                                 </div>

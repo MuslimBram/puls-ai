@@ -164,13 +164,16 @@ export const AdsSpendWidget = () => {
 
   return (
     <div>
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold text-foreground">{sq ? "Shpenzimet për reklama" : "Ad Spend"}</h2>
           <p className="text-xs text-muted-foreground">
             {sq ? "30 ditët e fundit në Meta & Google Ads" : "Last 30 days across Meta & Google Ads"}
           </p>
         </div>
+        <Button asChild size="sm" variant="outline">
+          <Link to="/support?request=ads">{sq ? "Kërko reklama të menaxhuara" : "Request managed ads"}</Link>
+        </Button>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <ProviderCard
