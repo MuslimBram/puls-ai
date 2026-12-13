@@ -418,6 +418,35 @@ serve(async (req) => {
       console.log(`[STRIPE-WEBHOOK] First-payment commission created: $${commAmount} for partner ${partnerId}`);
     };
 
+    /** Reverses the commissions of the invoice behind a refunded / disputed charge. Returns true when the invoice was found. */
+    const reverseInvoiceCommissions = async (charge: Stripe.Charge, reason: "refund" | "chargeback"): Promise<boolean> => {
+      const invoiceId = typeof charge.invoice === "string" ? charge.invoice : charge.invoice?.id;
+      if (!invoiceId) return false;
+      const { data: bill } = await supabase
+        .from("billing_history")
+        .select("id, workspace_id, amount")
+        .eq("stripe_invoice_id", invoiceId)
+        .maybeSingle();
+      if (!bill) return false;
+      const paid = Number(bill.amount) || 0;
+      const refunded = reason === "chargeback" ? paid : (charge.amount_refunded || 0) / 100;
+      await supabase.from("billing_history").update({ refund_amount: refunded }).eq("id", bill.id);
+      const { data: count, error } = await supabase.rpc("reverse_commissions_for_invoice", {
+        _workspace_id: bill.workspace_id,
+        _invoice_ref: invoiceId,
+        _paid_amount: paid,
+        _refunded_amount: refunded,
+        _reason: reason,
+      });
+      if (error) console.error(`[STRIPE-WEBHOOK] Commission reversal failed for ${invoiceId}:`, error);
+      else console.log(`[STRIPE-WEBHOOK] ${reason}: reversed ${count} commission(s) for invoice ${invoiceId}`);
+      if (bill.workspace_id) {
+        const { data: ws } = await supabase.from("workspaces").select("referred_by_partner_id").eq("id", bill.workspace_id).maybeSingle();
+        if (ws?.referred_by_partner_id) await checkPartnerAbuse(ws.referred_by_partner_id);
+      }
+      return true;
+    };
+
     const checkPartnerAbuse = async (partnerId: string) => {
       const thirtyDaysAgo = new Date();
       thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
@@ -612,6 +641,18 @@ serve(async (req) => {
                   ? (invoice.subtotal - invoice.total) / 100
                   : 0;
 
+                // One payment row per Stripe invoice: a re-delivered invoice must not
+                // create a second payment (the management-commission trigger runs on insert).
+                const { data: existingBill } = await supabase
+                  .from("billing_history")
+                  .select("id")
+                  .eq("stripe_invoice_id", invoice.id)
+                  .maybeSingle();
+                if (existingBill) {
+                  console.log(`[STRIPE-WEBHOOK] Invoice ${invoice.id} already recorded; skipping duplicate`);
+                  break;
+                }
+
                 await supabase.from("billing_history").insert({
                   user_id: succUser.id,
                   workspace_id: userSub?.workspace_id || null,
@@ -646,9 +687,12 @@ serve(async (req) => {
                       .maybeSingle();
 
                     if (partner && partner.status === "active") {
+                      // Commission on the amount actually paid, tied to this invoice so a
+                      // refund or chargeback of the invoice can reverse it.
                       await createCommission(
                         partner.id, userSub.workspace_id, subId,
-                        userSub.plan || "standard", Number(partner.commission_rate ?? 0)
+                        userSub.plan || "standard", Number(partner.commission_rate ?? 0),
+                        invoice.id, (invoice.amount_paid || 0) / 100,
                       );
                     }
                   }
@@ -707,6 +751,7 @@ serve(async (req) => {
       case "charge.refunded": {
         const charge = event.data.object as Stripe.Charge;
         const paymentIntentId = charge.payment_intent as string;
+        const reversedByInvoice = await reverseInvoiceCommissions(charge, "refund");
 
         if (paymentIntentId) {
           await supabase
@@ -722,11 +767,15 @@ serve(async (req) => {
             .maybeSingle();
 
           if (refund?.workspace_id) {
-            await supabase
-              .from("partner_commissions")
-              .update({ commission_status: "cancelled" })
-              .eq("workspace_id", refund.workspace_id)
-              .in("commission_status", ["pending", "pending_refund_window"]);
+            // Fallback for refunds that cannot be tied to an invoice: cancel the
+            // workspace's unpaid commissions (previous behaviour).
+            if (!reversedByInvoice) {
+              await supabase
+                .from("partner_commissions")
+                .update({ commission_status: "cancelled" })
+                .eq("workspace_id", refund.workspace_id)
+                .in("commission_status", ["pending", "pending_refund_window"]);
+            }
 
             const { data: ws } = await supabase
               .from("workspaces")
@@ -738,6 +787,17 @@ serve(async (req) => {
               await checkPartnerAbuse(ws.referred_by_partner_id);
             }
           }
+        }
+        break;
+      }
+
+      case "charge.dispute.created": {
+        // Chargeback: every commission generated from the disputed invoice is reversed in full.
+        const dispute = event.data.object as Stripe.Dispute;
+        const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge?.id;
+        if (chargeId) {
+          const charge = await stripe.charges.retrieve(chargeId);
+          await reverseInvoiceCommissions(charge, "chargeback");
         }
         break;
       }

@@ -13,6 +13,7 @@ const statusColor: Record<string, string> = {
   approved: "bg-blue-500/10 text-blue-700",
   paid: "bg-green-500/10 text-green-700",
   cancelled: "bg-destructive/10 text-destructive",
+  reversed: "bg-destructive/10 text-destructive",
   requested: "bg-yellow-500/10 text-yellow-700",
   sent: "bg-green-500/10 text-green-700",
   rejected: "bg-destructive/10 text-destructive",
@@ -47,50 +48,13 @@ export const AdminCommissionManager = () => {
     },
   });
 
+  // Status + wallet change in one atomic, idempotent server-side call
+  // (a double click can no longer credit the same commission twice).
   const approveCommission = useMutation({
     mutationFn: async (commissionId: string) => {
-      // Get commission details
-      const { data: comm, error: fetchErr } = await supabase
-        .from("partner_commissions")
-        .select("*")
-        .eq("id", commissionId)
-        .single();
-      if (fetchErr) throw fetchErr;
-
-      // Update status
-      const { error } = await supabase
-        .from("partner_commissions")
-        .update({ commission_status: "approved" })
-        .eq("id", commissionId);
+      const { data, error } = await (supabase.rpc as any)("admin_approve_partner_commission", { _commission_id: commissionId });
       if (error) throw error;
-
-      // Move from pending to balance in wallet
-      const { data: wallet } = await supabase
-        .from("partner_wallets")
-        .select("*")
-        .eq("partner_id", comm.partner_id)
-        .single();
-
-      if (wallet) {
-        const amount = Number(comm.commission_amount);
-        await supabase
-          .from("partner_wallets")
-          .update({
-            current_balance: Number(wallet.current_balance) + amount,
-            lifetime_earnings: Number(wallet.lifetime_earnings) + amount,
-            pending_amount: Math.max(0, Number(wallet.pending_amount) - amount),
-            updated_at: new Date().toISOString(),
-          })
-          .eq("partner_id", comm.partner_id);
-
-        await supabase.from("partner_wallet_transactions").insert({
-          partner_id: comm.partner_id,
-          type: "commission_credit",
-          amount,
-          reference_id: commissionId,
-          description: `Commission approved: ${comm.plan_name}`,
-        } as any);
-      }
+      if (data !== "approved") throw new Error(`Not approved: ${data}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-commissions"] });
@@ -101,35 +65,9 @@ export const AdminCommissionManager = () => {
 
   const cancelCommission = useMutation({
     mutationFn: async (commissionId: string) => {
-      const { data: comm } = await supabase
-        .from("partner_commissions")
-        .select("partner_id, commission_amount")
-        .eq("id", commissionId)
-        .single();
-
-      const { error } = await supabase
-        .from("partner_commissions")
-        .update({ commission_status: "cancelled" })
-        .eq("id", commissionId);
+      const { data, error } = await (supabase.rpc as any)("admin_cancel_partner_commission", { _commission_id: commissionId });
       if (error) throw error;
-
-      if (comm) {
-        const { data: wallet } = await supabase
-          .from("partner_wallets")
-          .select("pending_amount")
-          .eq("partner_id", comm.partner_id)
-          .single();
-
-        if (wallet) {
-          await supabase
-            .from("partner_wallets")
-            .update({
-              pending_amount: Math.max(0, Number(wallet.pending_amount) - Number(comm.commission_amount)),
-              updated_at: new Date().toISOString(),
-            })
-            .eq("partner_id", comm.partner_id);
-        }
-      }
+      if (data !== "reversed") throw new Error(`Not cancelled: ${data}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-commissions"] });
@@ -140,45 +78,11 @@ export const AdminCommissionManager = () => {
 
   const approvePayout = useMutation({
     mutationFn: async (payoutId: string) => {
-      const { data: payout, error: fetchErr } = await supabase
-        .from("payout_requests")
-        .select("*")
-        .eq("id", payoutId)
-        .single();
-      if (fetchErr) throw fetchErr;
-
-      // Deduct from wallet balance
-      const { data: wallet } = await supabase
-        .from("partner_wallets")
-        .select("*")
-        .eq("partner_id", payout.partner_id)
-        .single();
-
-      if (!wallet || Number(wallet.current_balance) < Number(payout.requested_amount)) {
-        throw new Error("Insufficient wallet balance");
-      }
-
-      await supabase
-        .from("partner_wallets")
-        .update({
-          current_balance: Number(wallet.current_balance) - Number(payout.requested_amount),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("partner_id", payout.partner_id);
-
-      await supabase.from("partner_wallet_transactions").insert({
-        partner_id: payout.partner_id,
-        type: "payout",
-        amount: -Number(payout.requested_amount),
-        reference_id: payoutId,
-        description: "Payout approved",
-      } as any);
-
-      const { error } = await supabase
-        .from("payout_requests")
-        .update({ payout_status: "approved", processed_at: new Date().toISOString() })
-        .eq("id", payoutId);
+      // Balance check, debit and status change happen atomically server-side.
+      const { data, error } = await (supabase.rpc as any)("admin_approve_payout", { _payout_id: payoutId });
       if (error) throw error;
+      if (data === "insufficient_balance") throw new Error("Insufficient wallet balance");
+      if (data !== "approved") throw new Error(`Not approved: ${data}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-payouts"] });
