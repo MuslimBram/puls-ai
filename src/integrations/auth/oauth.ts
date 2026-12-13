@@ -5,6 +5,26 @@ type SignInOptions = {
   extraParams?: Record<string, string>;
 };
 
+export type SocialProvider = "google" | "facebook" | "apple";
+
+/**
+ * Social sign-in providers shown on Login and Register.
+ * Turn one on only after it is enabled in Supabase Auth (Authentication → Sign In / Providers)
+ * and, for Facebook, in a Meta app that has consumer Facebook Login (not only "Facebook Login
+ * for Business", which is used for connecting Pages/Messenger/Instagram as channels).
+ * - apple: not enabled in Supabase Auth ("Unsupported provider: provider is not enabled").
+ * - facebook: the Meta app only has Facebook Login for Business, so Meta shows "Feature Unavailable".
+ */
+export const ENABLED_SOCIAL_PROVIDERS: Record<SocialProvider, boolean> = {
+  google: true,
+  facebook: false,
+  apple: false,
+};
+
+export function isSocialProviderEnabled(provider: SocialProvider): boolean {
+  return ENABLED_SOCIAL_PROVIDERS[provider] === true;
+}
+
 export function normalizeRedirectUri(raw?: string) {
   const fallback = `${window.location.origin}/auth/callback`;
   if (!raw) return fallback;
