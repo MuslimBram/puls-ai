@@ -19,6 +19,7 @@ import {
   SECRET_FIELDS,
   SETTINGS_FIELDS,
   sha256Hex,
+  TELEPHONY_WEBHOOK_FUNCTION,
   verifyProviderCredentials,
 } from "../_shared/telephony/providers.ts";
 
@@ -434,7 +435,7 @@ Deno.serve(async (req) => {
       }
 
       const fnBase = `${Deno.env.get("SUPABASE_URL")}/functions/v1`;
-      const hook = `${fnBase}/telephony-webhook?channel=${channelId}&wh=${webhookToken}`;
+      const hook = `${fnBase}/${TELEPHONY_WEBHOOK_FUNCTION}?channel=${channelId}&wh=${webhookToken}`;
       const webhooks = bridge === "twilio"
         ? {
           voice_url: `${fnBase}/twilio-inbound-call`,

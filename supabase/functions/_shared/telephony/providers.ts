@@ -600,4 +600,16 @@ export const SETTINGS_FIELDS: Record<ProviderId, string[]> = {
   custom_sip: ["sip_server", "sip_port", "sip_username", "sip_domain", "phone_number", "bridge_provider", "account_sid", "texml_application_id", "public_key"],
 };
 
+/**
+ * Edge function that serves Telnyx / Plivo / Vonage / Custom SIP webhooks.
+ * The Supabase plan cannot add functions, so the existing twilio-inbound-call
+ * serves them too: it hands any request carrying `channel` + `wh` to
+ * handleTelephonyWebhook. Twilio's own requests never carry those parameters.
+ */
+export const TELEPHONY_WEBHOOK_FUNCTION = "twilio-inbound-call";
+
+export function isTelephonyWebhookRequest(url: URL): boolean {
+  return url.searchParams.has("channel") && url.searchParams.has("wh");
+}
+
 export const COMMON_SETTINGS_FIELDS = ["voice_language", "voice_dialect", "tts_voice", "agent_forward_number"];

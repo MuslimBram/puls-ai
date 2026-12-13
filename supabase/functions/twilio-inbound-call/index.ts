@@ -5,6 +5,8 @@ import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { verifyTwilioSignature } from "../_shared/webhook-signatures.ts";
 import { extractCalledNumber, resolveWorkspaceFromCalledNumber } from "../_shared/twilio-workspace-resolver.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { handleTelephonyWebhook } from "../_shared/telephony/webhook-handler.ts";
+import { isTelephonyWebhookRequest } from "../_shared/telephony/providers.ts";
 
 const ALLOW_ANY_ORIGIN = true;
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: ALLOW_ANY_ORIGIN });
@@ -26,6 +28,12 @@ interface IvrEdge {
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: getCors(req) });
+  }
+
+  // Telnyx / Plivo / Vonage / Custom SIP webhooks (authenticated by the
+  // per-channel URL token + provider signature inside the handler).
+  if (isTelephonyWebhookRequest(new URL(req.url))) {
+    return handleTelephonyWebhook(req);
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;

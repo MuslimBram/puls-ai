@@ -11,6 +11,7 @@ import {
   type ProviderId,
   redirectCall,
   SECRET_FIELDS,
+  TELEPHONY_WEBHOOK_FUNCTION,
 } from "../_shared/telephony/providers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
 
@@ -106,8 +107,8 @@ serve(async (req) => {
     }
 
     // Callback URLs: Twilio-executed calls use the twilio-* functions; the
-    // other providers use telephony-webhook with the channel's URL token.
-    const hookBase = `${supabaseUrl}/functions/v1/telephony-webhook?channel=${encodeURIComponent(voipChannel.id)}&wh=${encodeURIComponent(secrets.webhook_token ?? "")}`;
+    // other providers use the telephony webhook handler with the channel's URL token.
+    const hookBase = `${supabaseUrl}/functions/v1/${TELEPHONY_WEBHOOK_FUNCTION}?channel=${encodeURIComponent(voipChannel.id)}&wh=${encodeURIComponent(secrets.webhook_token ?? "")}`;
     const markupUrl = (kind: "outbound" | "hold" | "resume" | "transfer", target?: string) => {
       if (runsOnTwilio) {
         const type = kind === "resume" ? "outbound" : kind;

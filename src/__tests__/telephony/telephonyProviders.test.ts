@@ -299,3 +299,34 @@ describe("AI voice language & Albanian register", () => {
     expect(languageInstruction("en-US", "gheg")).toBe("LANGUAGE: Reply in the caller's language; default to en-US.");
   });
 });
+
+import { isTelephonyWebhookRequest, TELEPHONY_WEBHOOK_FUNCTION } from "../../../supabase/functions/_shared/telephony/providers";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+describe("telephony webhooks are served by an existing function (plan has no room for new ones)", () => {
+  const src = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
+
+  it("recognises provider webhooks only by channel + wh", () => {
+    expect(isTelephonyWebhookRequest(new URL("https://x/f?channel=c1&wh=t&event=answer"))).toBe(true);
+    expect(isTelephonyWebhookRequest(new URL("https://x/f?workspace_id=w&ivr_node=n"))).toBe(false);
+    expect(isTelephonyWebhookRequest(new URL("https://x/f?channel=c1"))).toBe(false);
+  });
+
+  it("twilio-inbound-call hands them over before any Twilio parsing or signature check", () => {
+    const inbound = src("supabase/functions/twilio-inbound-call/index.ts");
+    const dispatch = inbound.indexOf("if (isTelephonyWebhookRequest(new URL(req.url)))");
+    expect(dispatch).toBeGreaterThan(-1);
+    expect(dispatch).toBeLessThan(inbound.indexOf("await req.text()"));
+    expect(dispatch).toBeLessThan(inbound.indexOf("verifyTwilioSignature("));
+    expect(TELEPHONY_WEBHOOK_FUNCTION).toBe("twilio-inbound-call");
+  });
+
+  it("every callback URL points at that function", () => {
+    for (const p of ["supabase/functions/save-channel-credentials/index.ts", "supabase/functions/telephony-call-manager/index.ts"]) {
+      const s = src(p);
+      expect(s).toContain("${TELEPHONY_WEBHOOK_FUNCTION}?channel=");
+      expect(s).not.toContain("/functions/v1/telephony-webhook?");
+    }
+  });
+});
