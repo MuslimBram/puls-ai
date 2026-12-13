@@ -99,6 +99,9 @@ serve(async (req) => {
         .select("settings")
         .eq("workspace_id", wsId)
         .eq("channel_type", "voip")
+        .or("settings->>provider.eq.twilio,settings->>provider.is.null")
+        .order("created_at", { ascending: true })
+        .limit(1)
         .maybeSingle();
       if (ch?.settings) {
         const s = ch.settings as Record<string, string>;

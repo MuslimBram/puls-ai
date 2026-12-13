@@ -64,7 +64,10 @@ serve(async (req) => {
       .eq("workspace_id", workspace_id)
       .eq("channel_type", "voip")
       .eq("is_enabled", true)
-      .single();
+      .or("settings->>provider.eq.twilio,settings->>provider.is.null")
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
 
     if (!voipChannel?.settings) {
       throw new Error("No telephony provider configured");

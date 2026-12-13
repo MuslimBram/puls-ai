@@ -612,4 +612,4 @@ export function isTelephonyWebhookRequest(url: URL): boolean {
   return url.searchParams.has("channel") && url.searchParams.has("wh");
 }
 
-export const COMMON_SETTINGS_FIELDS = ["voice_language", "voice_dialect", "tts_voice", "agent_forward_number"];
+export const COMMON_SETTINGS_FIELDS = ["voice_language", "voice_dialect", "tts_voice", "agent_forward_number", "forwarded_from_number"];

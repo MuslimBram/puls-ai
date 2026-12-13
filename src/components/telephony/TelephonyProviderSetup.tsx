@@ -1,5 +1,6 @@
 import { TelephonyProviderComparison } from "@/components/telephony/TelephonyProviderComparison";
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,6 +39,7 @@ const VOICE_FIELDS: CredField[] = [
     { value: "standard", label: "Standard Albanian" }, { value: "gheg", label: "Gheg (North / Kosovo)" }, { value: "tosk", label: "Tosk (South)" },
   ], help: "Changes vocabulary and phrasing of AI replies. The synthetic voice accent stays standard Albanian." },
   { key: "tts_voice", label: "TTS voice (optional)", type: "text", required: false, placeholder: "e.g. Azure.sq-AL-IlirNeural", help: "Leave empty for the default voice of the provider." },
+  { key: "forwarded_from_number", label: "Number your customers dial (optional)", type: "text", required: false, placeholder: "+3556XXXXXXX", help: "If your public number stays with your operator (e.g. One, Vodafone), set call forwarding from it to the line number above, and enter it here so the line is labelled." },
   { key: "agent_forward_number", label: "Forward calls to (phone/SIP)", type: "text", required: false, placeholder: "+3556XXXXXXX", help: "Used when no agent has a SIP extension online (providers without browser softphone)." },
 ];
 
@@ -47,7 +49,9 @@ type Step = (typeof STEPS)[number];
 export const TelephonyProviderSetup = () => {
   const { channels } = useChannels();
   const { workspace } = useWorkspace();
-  const voipChannel = channels.find((c) => c.channel_type === "voip");
+  const queryClient = useQueryClient();
+  // A workspace can connect several lines: one per number or provider account.
+  const voipLines = channels.filter((c) => c.channel_type === "voip" && c.is_enabled !== false);
 
   // Correct Twilio webhook URLs — DO NOT mix up voice and SMS
   const baseUrl = import.meta.env.VITE_SUPABASE_URL + "/functions/v1";
@@ -64,6 +68,20 @@ export const TelephonyProviderSetup = () => {
   const [verifyResult, setVerifyResult] = useState<{ ok: boolean; detail?: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  // null = connect a new line; otherwise the id of the line being reconfigured
+  const [targetLineId, setTargetLineId] = useState<string | null>(null);
+
+  const startForm = (lineId: string | null) => {
+    setTargetLineId(lineId);
+    setProvider("");
+    setCreds({});
+    setVerifyResult(null);
+    setWebhooks(null);
+    setDone(false);
+    setStep("Provider");
+    setShowForm(true);
+  };
 
   const stepIndex = STEPS.indexOf(step);
   const selectedProvider = VOIP_PROVIDERS.find((p) => p.value === provider);
@@ -151,12 +169,14 @@ export const TelephonyProviderSetup = () => {
       const { data: session } = await supabase.auth.getSession();
       if (!session?.session?.access_token) throw new Error("Not authenticated");
       const fields = getCredFields();
+      const lineTarget = targetLineId ? { channel_id: targetLineId } : voipLines.length > 0 ? { add_line: true } : {};
       const payload = provider === "twilio"
         ? {
           action: "save",
           workspace_id: workspace.id,
           provider,
           channel_type: "voip",
+          ...lineTarget,
           account_sid: creds.account_sid,
           auth_token: creds.auth_token,
           phone_number: creds.phone_number,
@@ -167,12 +187,14 @@ export const TelephonyProviderSetup = () => {
           voice_dialect: creds.voice_dialect || "standard",
           tts_voice: creds.tts_voice,
           agent_forward_number: creds.agent_forward_number,
+          forwarded_from_number: creds.forwarded_from_number,
         }
         : {
           action: "save",
           workspace_id: workspace.id,
           provider,
           channel_type: "voip",
+          ...lineTarget,
           credentials: Object.fromEntries(
             fields.map((f) => [f.key, f.type === "select" ? (creds[f.key] || f.options?.[0]?.value || "") : (creds[f.key] || "")]),
           ),
@@ -194,6 +216,9 @@ export const TelephonyProviderSetup = () => {
       setVerifyResult({ ok: true, detail: result.verification_detail ?? "Verified" });
       if (result.webhooks) setWebhooks(result.webhooks as Record<string, string>);
       setDone(true);
+      setShowForm(false);
+      queryClient.invalidateQueries({ queryKey: ["channels"] });
+      queryClient.invalidateQueries({ queryKey: ["voip-config"] });
       toast.success(`${selectedProvider?.label ?? "Provider"} credentials saved and verified securely`);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to save configuration";
@@ -209,33 +234,46 @@ export const TelephonyProviderSetup = () => {
     toast.success("Webhook URL copied");
   };
 
-  if (done || voipChannel) {
-    const settings = (voipChannel?.settings as Record<string, string>) || creds;
+  if (!showForm && (done || voipLines.length > 0)) {
     return (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
             <Headphones className="h-5 w-5 text-primary" />
-            Telephony Provider
+            Telephony Lines
           </CardTitle>
+          <CardDescription>
+            Each number or provider account is its own line. Connect as many as your business needs.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex items-center gap-3 rounded-lg border border-border p-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[hsl(var(--chart-2))]/10">
-              <CheckCircle2 className="h-5 w-5 text-[hsl(var(--chart-2))]" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-foreground">
-                {settings.provider_label || settings.provider || "VoIP"} Connected
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Phone: {settings.phone_number || settings.caller_id || "Configured"}
-              </p>
-            </div>
-            <Badge variant="default" className="ml-auto gap-1">
-              <CheckCircle2 className="h-3 w-3" /> Active
-            </Badge>
-          </div>
+          {voipLines.map((line) => {
+            const settings = (line.settings as Record<string, string>) || {};
+            return (
+              <div key={line.id} className="flex items-center gap-3 rounded-lg border border-border p-3" data-testid="telephony-line">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[hsl(var(--chart-2))]/10">
+                  <CheckCircle2 className="h-5 w-5 text-[hsl(var(--chart-2))]" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-foreground">
+                    {settings.provider_label || settings.provider || "VoIP"} Connected
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Phone: {settings.phone_number || settings.caller_id || "Configured"}
+                  </p>
+                  {settings.forwarded_from_number && (
+                    <p className="text-xs text-muted-foreground">Customers dial: {settings.forwarded_from_number}</p>
+                  )}
+                </div>
+                <Badge variant="default" className="gap-1">
+                  <CheckCircle2 className="h-3 w-3" /> Active
+                </Badge>
+                <Button variant="outline" size="sm" onClick={() => startForm(line.id)} className="text-xs">
+                  <Settings2 className="h-3 w-3 mr-1" /> Reconfigure
+                </Button>
+              </div>
+            );
+          })}
           {webhooks && (
             <div className="space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-3" data-testid="provider-webhooks">
               <p className="text-xs font-medium text-foreground">
@@ -254,13 +292,8 @@ export const TelephonyProviderSetup = () => {
               ))}
             </div>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => { setDone(false); setStep("Provider"); }}
-            className="text-xs"
-          >
-            <Settings2 className="h-3 w-3 mr-1" /> Reconfigure
+          <Button variant="outline" size="sm" onClick={() => startForm(null)} className="text-xs">
+            <Phone className="h-3 w-3 mr-1" /> Add another number or provider
           </Button>
         </CardContent>
       </Card>
@@ -279,6 +312,11 @@ export const TelephonyProviderSetup = () => {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {voipLines.length > 0 && (
+          <Button variant="ghost" size="sm" className="text-xs" onClick={() => setShowForm(false)}>
+            <ArrowLeft className="h-3 w-3 mr-1" /> Back to my lines
+          </Button>
+        )}
         {/* Step indicator */}
         <div className="flex items-center gap-1">
           {STEPS.map((s, i) => (
