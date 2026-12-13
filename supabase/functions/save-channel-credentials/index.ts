@@ -183,6 +183,15 @@ async function validateChannelEntitlement(
     .eq("user_id", governing.ownerId)
     .maybeSingle();
   if (subscriptionError) return { valid: false, error: "Unable to validate subscription" };
+  if (channelType === "voip") {
+    const status = subscription?.subscription_status;
+    const now = Date.now();
+    const trialActive = status === "trialing" && Date.parse(subscription?.trial_end ?? "") > now;
+    const graceActive = status === "past_due" && Date.parse(subscription?.grace_period_end ?? "") > now;
+    if (status !== "active" && !trialActive && !graceActive) {
+      return { valid: false, error: "Call Center requires an active Pulse AI plan or trial" };
+    }
+  }
 
   const currentPlan = resolvePlanKey(subscription);
   const { data: plans, error: plansError } = await sb
@@ -269,6 +278,9 @@ Deno.serve(async (req) => {
 
       const channelType = String(body.channel_type ?? "").trim();
       const channelName = String(body.channel_name ?? channelType).trim();
+      if (channelType === "voip") {
+        return json(req, { error: "Use Call Center provider setup to connect a phone line" }, 400);
+      }
       const entitlement = await validateChannelEntitlement(sb, user.id, workspaceId, channelType);
       if (!entitlement.valid) return json(req, { error: entitlement.error }, 403);
       if (!channelType) return json(req, { error: "channel_type required" }, 400);
@@ -408,11 +420,12 @@ Deno.serve(async (req) => {
       // accounts). channel_id edits one line, add_line creates another, and with
       // neither the first line is updated (older clients).
       const targetLineId = body.channel_id ? String(body.channel_id).trim() : "";
-      const { data: lineRows } = await sb.from("channels")
-        .select("id,settings,is_enabled").eq("workspace_id", workspaceId).eq("channel_type", channelType)
+      const { data: lineRows, error: lineError } = await sb.from("channels")
+        .select("id,business_id,settings,is_enabled").eq("workspace_id", workspaceId).eq("channel_type", channelType)
         .order("created_at", { ascending: true });
+      if (lineError) return json(req, { error: "Unable to check existing phone lines" }, 500);
       const lines = lineRows ?? [];
-      let existing: { id: string } | null = null;
+      let existing: { id: string; business_id: string | null } | null = null;
       if (targetLineId) {
         existing = lines.find((l) => l.id === targetLineId) ?? null;
         if (!existing) return json(req, { error: "Telephony line not found in this workspace" }, 404);
@@ -425,9 +438,8 @@ Deno.serve(async (req) => {
         return json(req, { error: "This number is already connected as another telephony line" }, 400);
       }
       const isNewChannel = !existing?.id;
-      let businessId = body.business_id ? String(body.business_id).trim() : null;
-      // The telephony form does not send business_id. For a new channel, bind to the
-      // workspace's only business; with several businesses the caller must choose one.
+      let businessId = body.business_id ? String(body.business_id).trim() : existing?.business_id ?? null;
+      // Older clients may omit the business for a workspace with only one business.
       if (!businessId && isNewChannel) {
         const { data: ownBusinesses } = await sb.from("business_profiles")
           .select("id").eq("workspace_id", workspaceId).limit(2);
@@ -455,6 +467,7 @@ Deno.serve(async (req) => {
         const { data: created, error } = await sb.from("channels")
           .insert({ ...row, user_id: user.id, workspace_id: workspaceId, channel_type: channelType })
           .select("id").single();
+        if (error?.code === "23514") return json(req, { error: error.message }, 409);
         if (error || !created) throw error || new Error("Failed to create channel");
         channelId = created.id;
       }
@@ -493,6 +506,13 @@ Deno.serve(async (req) => {
       const apiKeySid = body.api_key_sid ? String(body.api_key_sid) : null;
       const apiKeySecret = body.api_key_secret ? String(body.api_key_secret) : null;
       const channelType = String(body.channel_type ?? "voip");
+      if (provider !== "twilio") {
+        return json(req, { error: "Unsupported telephony provider" }, 400);
+      }
+      if (channelType === "voip") {
+        const entitlement = await validateChannelEntitlement(sb, user.id, workspaceId, channelType);
+        if (!entitlement.valid) return json(req, { error: entitlement.error }, 403);
+      }
 
       if (!accountSid || !authToken) {
         return json(req, { error: "account_sid and auth_token required" }, 400);
@@ -532,11 +552,12 @@ Deno.serve(async (req) => {
       // Telnyx/Plivo/Vonage/SIP branch above for the channel_id / add_line rules).
       const twilioLineId = body.channel_id ? String(body.channel_id).trim() : "";
       const multiLine = channelType === "voip";
-      let existing: { id: string } | null = null;
+      let existing: { id: string; business_id: string | null } | null = null;
       if (multiLine) {
-        const { data: lineRows } = await sb.from("channels")
-          .select("id,settings,is_enabled").eq("workspace_id", workspaceId).eq("channel_type", channelType)
+        const { data: lineRows, error: lineError } = await sb.from("channels")
+          .select("id,business_id,settings,is_enabled").eq("workspace_id", workspaceId).eq("channel_type", channelType)
           .order("created_at", { ascending: true });
+        if (lineError) return json(req, { error: "Unable to check existing phone lines" }, 500);
         const lines = lineRows ?? [];
         if (twilioLineId) {
           existing = lines.find((l) => l.id === twilioLineId) ?? null;
@@ -551,14 +572,14 @@ Deno.serve(async (req) => {
         }
       } else {
         const { data: single } = await sb.from("channels")
-          .select("id").eq("workspace_id", workspaceId).eq("channel_type", channelType).limit(1).maybeSingle();
+          .select("id,business_id").eq("workspace_id", workspaceId).eq("channel_type", channelType).limit(1).maybeSingle();
         existing = single;
       }
 
       const isNewChannel = !existing?.id;
 
       // ── R111-C1: BUSINESS BINDING VALIDATION FOR TWILIO ──────────────────
-      let businessId = body.business_id ? String(body.business_id).trim() : null;
+      let businessId = body.business_id ? String(body.business_id).trim() : existing?.business_id ?? null;
       if (!businessId && isNewChannel) {
         const { data: ownBusinesses } = await sb.from("business_profiles")
           .select("id").eq("workspace_id", workspaceId).limit(2);
@@ -601,6 +622,7 @@ Deno.serve(async (req) => {
           })
           .select("id")
           .single();
+        if (error?.code === "23514") return json(req, { error: error.message }, 409);
         if (error || !created) throw error || new Error("Failed to create channel");
         channelId = created.id;
       }

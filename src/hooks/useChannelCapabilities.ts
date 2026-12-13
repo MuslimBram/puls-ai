@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 
 export type ConnectionMode = "professional" | "personal";
 export type AccountType = "business" | "creator" | "personal" | "unknown";
@@ -101,14 +102,15 @@ export const supportsMode = (
 /** Hook to get connected channels with their capabilities */
 export const useConnectedChannels = () => {
   const { user } = useAuth();
+  const { workspace } = useWorkspace();
 
   return useQuery({
-    queryKey: ["connected-channels", user?.id],
+    queryKey: ["connected-channels", user?.id, workspace?.id],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("channels")
-        .select("*")
-        .eq("user_id", user!.id)
+        .select("id,channel_type,channel_name,connection_mode,account_type,capabilities,connection_status,is_enabled,is_primary,reconnect_required,provider_metadata")
+        .eq("workspace_id", workspace!.id)
         .order("created_at", { ascending: false });
       if (error) throw error;
       return (data as any[]).map((ch) => ({
@@ -125,7 +127,7 @@ export const useConnectedChannels = () => {
         provider_metadata: ch.provider_metadata || {},
       })) as ConnectedChannel[];
     },
-    enabled: !!user,
+    enabled: !!user && !!workspace?.id,
   });
 };
 

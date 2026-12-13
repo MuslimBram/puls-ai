@@ -1,3 +1,7 @@
+import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { useSq } from "@/lib/uiSq";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +34,8 @@ const statusColors: Record<string, string> = {
 
 const Telephony = () => {
   const { agentState, activeCalls, queues } = useTelephony();
+  const { workspace } = useWorkspace();
+  const sq = useSq();
 
   const stats = {
     totalActive: activeCalls.filter((c) => ["in_progress", "on_hold"].includes(c.status)).length,
@@ -44,6 +50,7 @@ const Telephony = () => {
         <div className="flex items-center justify-between">
           <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
             <Headphones className="h-5 w-5" /> Contact Center
+            <Badge variant="secondary">Beta</Badge>
           </h1>
           <div className="flex items-center gap-2">
             <span className={cn("h-2.5 w-2.5 rounded-full", statusColors[agentState?.telephony_status || "offline"])} />
@@ -116,8 +123,13 @@ const Telephony = () => {
             <TabsTrigger value="history" className="text-xs h-6">History</TabsTrigger>
             <TabsTrigger value="analytics" className="text-xs h-6">Analytics</TabsTrigger>
           </TabsList>
-          <TabsContent value="provider">
-            <TelephonyProviderSetup />
+          <TabsContent value="provider" className="space-y-3">
+            <Button asChild variant="outline">
+              <Link to="/support?request=call-center">
+                {sq ? "Kërko Call Center të menaxhuar nga Pulse AI" : "Request a Pulse AI-managed Call Center"}
+              </Link>
+            </Button>
+            <TelephonyProviderSetup key={workspace?.id} />
           </TabsContent>
           <TabsContent value="live" className="space-y-3">
             {activeCalls.length === 0 ? (

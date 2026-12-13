@@ -7,7 +7,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useBusinessProfiles } from "@/hooks/useBusinessProfile";
 import { useChannels } from "@/hooks/useChannels";
+import { useFeatureGating } from "@/hooks/useFeatureGating";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/components/ui/sonner";
@@ -49,6 +51,9 @@ type Step = (typeof STEPS)[number];
 export const TelephonyProviderSetup = () => {
   const { channels } = useChannels();
   const { workspace } = useWorkspace();
+  const { data: businesses = [], isLoading: businessesLoading } = useBusinessProfiles();
+  const { checkLimit } = useFeatureGating();
+  const channelQuota = checkLimit("channels", channels.length);
   const queryClient = useQueryClient();
   // A workspace can connect several lines: one per number or provider account.
   const voipLines = channels.filter((c) => c.channel_type === "voip" && c.is_enabled !== false);
@@ -71,9 +76,13 @@ export const TelephonyProviderSetup = () => {
   const [showForm, setShowForm] = useState(false);
   // null = connect a new line; otherwise the id of the line being reconfigured
   const [targetLineId, setTargetLineId] = useState<string | null>(null);
+  const [selectedBusinessId, setSelectedBusinessId] = useState("");
+  const businessId = businesses.length === 1 ? businesses[0].id : selectedBusinessId;
+  const canAddLine = !channelQuota.isAtLimit;
 
   const startForm = (lineId: string | null) => {
     setTargetLineId(lineId);
+    setSelectedBusinessId("");
     setProvider("");
     setCreds({});
     setVerifyResult(null);
@@ -144,7 +153,7 @@ export const TelephonyProviderSetup = () => {
   };
 
   const canNext = () => {
-    if (step === "Provider") return !!provider;
+    if (step === "Provider") return Boolean(provider && (targetLineId || (canAddLine && businessId)));
     if (step === "Credentials") return getCredFields().filter((f) => f.required).every((f) => creds[f.key]?.trim());
     return true;
   };
@@ -166,10 +175,15 @@ export const TelephonyProviderSetup = () => {
       // SECURITY: Credentials are verified with the provider and encrypted
       // server-side. The browser never calls the provider API or keeps secrets.
       if (!workspace?.id) throw new Error("Select a workspace before connecting telephony.");
+      if (!targetLineId && (!canAddLine || !businessId)) {
+        throw new Error("Select a business and check the workspace channel limit.");
+      }
       const { data: session } = await supabase.auth.getSession();
       if (!session?.session?.access_token) throw new Error("Not authenticated");
       const fields = getCredFields();
-      const lineTarget = targetLineId ? { channel_id: targetLineId } : voipLines.length > 0 ? { add_line: true } : {};
+      const lineTarget = targetLineId
+        ? { channel_id: targetLineId }
+        : { add_line: true, business_id: businessId };
       const payload = provider === "twilio"
         ? {
           action: "save",
@@ -216,8 +230,11 @@ export const TelephonyProviderSetup = () => {
       setVerifyResult({ ok: true, detail: result.verification_detail ?? "Verified" });
       if (result.webhooks) setWebhooks(result.webhooks as Record<string, string>);
       setDone(true);
+      setCreds({});
+      setShowPassword({});
       setShowForm(false);
       queryClient.invalidateQueries({ queryKey: ["channels"] });
+      queryClient.invalidateQueries({ queryKey: ["connected-channels"] });
       queryClient.invalidateQueries({ queryKey: ["voip-config"] });
       toast.success(`${selectedProvider?.label ?? "Provider"} credentials saved and verified securely`);
     } catch (err: unknown) {
@@ -243,12 +260,11 @@ export const TelephonyProviderSetup = () => {
             Telephony Lines
           </CardTitle>
           <CardDescription>
-            Each number or provider account is its own line. Connect as many as your business needs.
+            Each number or provider account uses one workspace connection. {channelQuota.label}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {voipLines.map((line) => {
-            const settings = (line.settings as Record<string, string>) || {};
             return (
               <div key={line.id} className="flex items-center gap-3 rounded-lg border border-border p-3" data-testid="telephony-line">
                 <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[hsl(var(--chart-2))]/10">
@@ -256,14 +272,11 @@ export const TelephonyProviderSetup = () => {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-foreground">
-                    {settings.provider_label || settings.provider || "VoIP"} Connected
+                    {line.channel_name}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Phone: {settings.phone_number || settings.caller_id || "Configured"}
+                    {businesses.find((business) => business.id === line.business_id)?.business_name}
                   </p>
-                  {settings.forwarded_from_number && (
-                    <p className="text-xs text-muted-foreground">Customers dial: {settings.forwarded_from_number}</p>
-                  )}
                 </div>
                 <Badge variant="default" className="gap-1">
                   <CheckCircle2 className="h-3 w-3" /> Active
@@ -292,7 +305,7 @@ export const TelephonyProviderSetup = () => {
               ))}
             </div>
           )}
-          <Button variant="outline" size="sm" onClick={() => startForm(null)} className="text-xs">
+          <Button variant="outline" size="sm" onClick={() => startForm(null)} disabled={!canAddLine} className="text-xs">
             <Phone className="h-3 w-3 mr-1" /> Add another number or provider
           </Button>
         </CardContent>
@@ -341,6 +354,25 @@ export const TelephonyProviderSetup = () => {
         {/* Step: Provider */}
         {step === "Provider" && (
           <div className="space-y-3">
+            {!targetLineId && <>
+              <p className="text-sm text-muted-foreground">Workspace connections: {channelQuota.label}</p>
+              {businesses.length > 1 && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="telephony-business">Business</Label>
+                  <Select value={selectedBusinessId} onValueChange={setSelectedBusinessId}>
+                    <SelectTrigger id="telephony-business"><SelectValue placeholder="Select a business" /></SelectTrigger>
+                    <SelectContent>
+                      {businesses.map((business) => (
+                        <SelectItem key={business.id} value={business.id}>{business.business_name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              {!businessesLoading && businesses.length === 0 && (
+                <p className="text-sm text-muted-foreground">Create a business profile before connecting a phone line.</p>
+              )}
+            </>}
             <TelephonyProviderComparison selected={provider} onSelect={(id) => { setProvider(id); setCreds({}); }} />
             <Label>Select your VoIP provider</Label>
             <Select value={provider} onValueChange={(v) => { setProvider(v); setCreds({}); }}>
