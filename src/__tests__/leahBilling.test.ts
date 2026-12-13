@@ -94,3 +94,11 @@ describe("LEAH PayPal lifecycle", () => {
     expect(leahLifecycleFromPayPal("BILLING.SUBSCRIPTION.CANCELLED", { status: "CANCELLED" }, NOW)).toBeNull();
   });
 });
+
+describe("LEAH PayPal refunds", () => {
+  it("ends access on a refunded or reversed subscription payment", () => {
+    for (const t of ["PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED"]) {
+      expect(leahLifecycleFromPayPal(t, {}, NOW)).toEqual({ action: "refund", validUntil: null });
+    }
+  });
+});

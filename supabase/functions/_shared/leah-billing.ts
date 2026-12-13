@@ -6,7 +6,7 @@
  */
 
 export type LeahLifecycle = {
-  action: "activate" | "grace" | "suspend" | "cancel";
+  action: "activate" | "grace" | "suspend" | "cancel" | "refund";
   validUntil: string | null;
 };
 
@@ -106,6 +106,9 @@ export function leahLifecycleFromPayPal(
       return { action: "suspend", validUntil: null };
     case "BILLING.SUBSCRIPTION.EXPIRED":
       return { action: "cancel", validUntil: null };
+    case "PAYMENT.SALE.REFUNDED":
+    case "PAYMENT.SALE.REVERSED":
+      return { action: "refund", validUntil: null };
     default:
       return null;
   }

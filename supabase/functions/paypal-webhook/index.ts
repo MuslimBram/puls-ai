@@ -17,7 +17,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { getServiceKey } from "../_shared/admin-client.ts";
 import { getPayPalSandboxMode } from "../_shared/paypal-config.ts";
 import { leahLifecycleFromPayPal, parseLeahPayPalCustomId } from "../_shared/leah-billing.ts";
-import { getPayPalSubscription, paypalToken } from "../_shared/leah-paypal.ts";
+import { getPayPalSaleSubscriptionId, getPayPalSubscription, paypalToken } from "../_shared/leah-paypal.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -128,24 +128,7 @@ async function handlePayPalRefund(
 
   const nextStatus = eventType === "PAYMENT.CAPTURE.REVERSED" ? "reversed" : "refunded";
   if (txn.status !== "refunded" && txn.status !== "reversed") {
-    if (txn.workspace_id && txn.payment_type !== "donation") {
-      const { error: entitlementError } = await sb.rpc("leah_apply_billing_entitlement_event", {
-        _workspace_id: txn.workspace_id,
-        _provider: "paypal",
-        _provider_event_id: String(event.id),
-        _action: "refund",
-        _valid_until: null,
-        _provider_subscription_ref: txn.paypal_order_id,
-        _provider_customer_ref: txn.paypal_payer_id,
-        _metadata: {
-          event_type: eventType,
-          paypal_order_id: txn.paypal_order_id,
-          paypal_capture_id: txn.paypal_capture_id ?? refs.captureId,
-        },
-      });
-      if (entitlementError) throw entitlementError;
-    }
-
+    // A refunded Pulse plan payment does not touch LEAH; LEAH has its own subscription refunds.
     const { error: transactionError } = await sb
       .from("paypal_transactions")
       .update({
@@ -232,6 +215,8 @@ const LEAH_PAYPAL_EVENT_TYPES = new Set([
   "BILLING.SUBSCRIPTION.EXPIRED",
   "BILLING.SUBSCRIPTION.CANCELLED",
   "PAYMENT.SALE.COMPLETED",
+  "PAYMENT.SALE.REFUNDED",
+  "PAYMENT.SALE.REVERSED",
 ]);
 
 /**
@@ -246,12 +231,16 @@ async function handleLeahPayPalEvent(
   eventType: string,
 ): Promise<boolean> {
   const resource = (event.resource as Record<string, unknown> | undefined) ?? {};
-  const subscriptionId = eventType === "PAYMENT.SALE.COMPLETED"
-    ? stringOrNull(resource.billing_agreement_id)
-    : stringOrNull(resource.id);
+  const token = await paypalToken();
+  let subscriptionId: string | null;
+  if (eventType === "PAYMENT.SALE.COMPLETED") subscriptionId = stringOrNull(resource.billing_agreement_id);
+  else if (eventType === "PAYMENT.SALE.REFUNDED" || eventType === "PAYMENT.SALE.REVERSED") {
+    const saleId = stringOrNull(resource.sale_id);
+    subscriptionId = saleId ? await getPayPalSaleSubscriptionId(token, saleId) : null;
+  } else subscriptionId = stringOrNull(resource.id);
   if (!subscriptionId || !subscriptionId.startsWith("I-")) return false;
 
-  const subscription = await getPayPalSubscription(await paypalToken(), subscriptionId);
+  const subscription = await getPayPalSubscription(token, subscriptionId);
   const target = parseLeahPayPalCustomId(subscription.custom_id);
   if (!target) return false;
 

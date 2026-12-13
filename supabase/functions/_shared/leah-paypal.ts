@@ -103,3 +103,10 @@ export async function getPayPalSubscription(token: string, subscriptionId: strin
   if (!/^I-[A-Za-z0-9]+$/.test(subscriptionId)) throw new Error("Invalid PayPal subscription id");
   return await paypalFetch<PayPalSubscriptionLike>(token, "GET", `/v1/billing/subscriptions/${subscriptionId}`);
 }
+
+/** A subscription payment ("sale") knows which subscription it belongs to. */
+export async function getPayPalSaleSubscriptionId(token: string, saleId: string): Promise<string | null> {
+  if (!/^[A-Za-z0-9]+$/.test(saleId)) throw new Error("Invalid PayPal sale id");
+  const sale = await paypalFetch<{ billing_agreement_id?: string | null }>(token, "GET", `/v1/payments/sale/${saleId}`);
+  return typeof sale.billing_agreement_id === "string" ? sale.billing_agreement_id : null;
+}
