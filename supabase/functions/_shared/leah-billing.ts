@@ -6,7 +6,7 @@
  */
 
 export type LeahLifecycle = {
-  action: "activate" | "grace" | "cancel";
+  action: "activate" | "grace" | "suspend" | "cancel";
   validUntil: string | null;
 };
 
@@ -55,4 +55,58 @@ export function leahLifecycleFromSubscription(sub: LeahSubscriptionLike, nowMs: 
     return { action: "cancel", validUntil: null };
   }
   return null;
+}
+
+// ── PayPal ────────────────────────────────────────────────────────────────────
+// A LEAH PayPal subscription carries custom_id = "leah:<workspace uuid>:<plan_key>".
+
+export type PayPalSubscriptionLike = {
+  id?: string | null;
+  status?: string | null;
+  custom_id?: string | null;
+  billing_info?: { next_billing_time?: string | null } | null;
+};
+
+export const PAYPAL_RENEWAL_BUFFER_MS = 2 * 86_400_000;
+
+export function leahPayPalCustomId(workspaceId: string, planKey: string): string {
+  return `leah:${workspaceId}:${planKey}`;
+}
+
+export function parseLeahPayPalCustomId(customId: unknown): { workspaceId: string; planKey: string } | null {
+  if (typeof customId !== "string") return null;
+  const m = /^leah:([0-9a-f-]{36}):([a-z0-9_]{2,40})$/i.exec(customId);
+  if (!m || !UUID_RE.test(m[1])) return null;
+  return { workspaceId: m[1], planKey: m[2] };
+}
+
+/**
+ * Maps a PayPal subscription event to the LEAH billing lifecycle. Returns null when
+ * the event must not change the entitlement. A user who cancels keeps access until the
+ * end of the period already paid, so CANCELLED changes nothing; EXPIRED ends access.
+ */
+export function leahLifecycleFromPayPal(
+  eventType: string,
+  sub: PayPalSubscriptionLike,
+  nowMs: number,
+): LeahLifecycle | null {
+  switch (eventType) {
+    case "BILLING.SUBSCRIPTION.ACTIVATED":
+    case "BILLING.SUBSCRIPTION.RE-ACTIVATED":
+    case "PAYMENT.SALE.COMPLETED": {
+      if (sub.status !== "ACTIVE") return null;
+      const next = Date.parse(sub.billing_info?.next_billing_time ?? "");
+      if (!Number.isFinite(next)) return null;
+      const validUntil = next + PAYPAL_RENEWAL_BUFFER_MS;
+      return validUntil > nowMs ? { action: "activate", validUntil: new Date(validUntil).toISOString() } : null;
+    }
+    case "BILLING.SUBSCRIPTION.PAYMENT.FAILED":
+      return { action: "grace", validUntil: new Date(nowMs + LEAH_GRACE_DAYS * 86_400_000).toISOString() };
+    case "BILLING.SUBSCRIPTION.SUSPENDED":
+      return { action: "suspend", validUntil: null };
+    case "BILLING.SUBSCRIPTION.EXPIRED":
+      return { action: "cancel", validUntil: null };
+    default:
+      return null;
+  }
 }
