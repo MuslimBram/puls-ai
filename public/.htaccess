@@ -1,0 +1,16 @@
+<IfModule mod_setenvif.c>
+  SetEnvIfNoCase Host "\.hostingersite\.com(?::[0-9]+)?$" PULSE_HOSTINGER_PREVIEW
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header always set X-Robots-Tag "noindex, nofollow" env=PULSE_HOSTINGER_PREVIEW
+</IfModule>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^landing/?$ / [R=301,L]
+  RewriteRule ^assets/ - [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ index.html [L]
+</IfModule>
