@@ -156,11 +156,45 @@ async function handlePayPalRefund(
 
   const captureId = txn.paypal_capture_id ?? refs.captureId;
   if (captureId) {
-    await sb
+    const invoiceRef = `paypal_${captureId}`;
+    const { data: bill, error: billLookupError } = await sb
       .from("billing_history")
-      .update({ status: nextStatus, updated_at: new Date().toISOString() })
-      .eq("stripe_invoice_id", `paypal_${captureId}`)
-      .catch(() => {});
+      .select("id, amount, workspace_id")
+      .eq("stripe_invoice_id", invoiceRef)
+      .maybeSingle();
+    if (billLookupError) console.error("[PayPal] billing lookup failed:", billLookupError.message);
+
+    const paid = Number(bill?.amount ?? 0);
+    // REVERSED = the money was taken back (chargeback / bank reversal): full reversal.
+    // REFUNDED = refund resource; use the total refunded so far when PayPal sends it.
+    const reason = eventType === "PAYMENT.CAPTURE.REVERSED" ? "chargeback" : "refund";
+    const breakdown = (resource.seller_payable_breakdown as Record<string, unknown> | undefined) ?? {};
+    const totalRefunded = Number((breakdown.total_refunded_amount as Record<string, unknown> | undefined)?.value
+      ?? (resource.amount as Record<string, unknown> | undefined)?.value ?? paid);
+    const refunded = reason === "chargeback" ? paid : (Number.isFinite(totalRefunded) ? totalRefunded : paid);
+
+    if (bill) {
+      // A partial refund keeps the payment "paid"; only a full refund/reversal changes its status.
+      const fully = reason === "chargeback" || refunded >= paid;
+      const { error: billUpdateError } = await sb
+        .from("billing_history")
+        .update({ status: fully ? nextStatus : "paid", refund_amount: refunded })
+        .eq("id", bill.id);
+      if (billUpdateError) console.error("[PayPal] billing update failed:", billUpdateError.message);
+    }
+
+    // Reverse the partner commissions generated from this payment
+    // (referral first-payment + management). Unpaid ones are cancelled,
+    // paid ones clawed back; pro rata for partial refunds. Idempotent.
+    const { data: reversed, error: reverseError } = await sb.rpc("reverse_commissions_for_invoice", {
+      _workspace_id: bill?.workspace_id ?? txn.workspace_id ?? null,
+      _invoice_ref: invoiceRef,
+      _paid_amount: paid,
+      _refunded_amount: refunded,
+      _reason: reason,
+    });
+    if (reverseError) console.error("[PayPal] commission reversal failed:", reverseError.message);
+    else console.log(`[PayPal] ${reason}: reversed ${reversed} commission(s) for ${invoiceRef}`);
   }
 }
 

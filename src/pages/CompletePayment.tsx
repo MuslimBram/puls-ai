@@ -11,6 +11,7 @@ import { Wallet, Zap, ArrowRight, LogOut, Check, Crown, Globe, Landmark, CreditC
 import { useUserWallets } from "@/hooks/useUserWallet";
 import { useCountryCurrency } from "@/hooks/useCountryCurrency";
 import { FeeDisclosure } from "@/components/FeeDisclosure";
+import { PaymentChargeNotice, providerChargeAmount } from "@/components/PaymentChargeNotice";
 import { ManualPaymentFlow } from "@/components/ManualPaymentFlow";
 import { formatCurrency, formatALL, type SupportedCurrency } from "@/lib/currency";
 import { usePricingSettings } from "@/hooks/usePricingSettings";
@@ -287,6 +288,10 @@ const CompletePayment = () => {
 
   // totalPrice for payment — uses payment currency price, NOT ALL price
   // null if price not configured for selected currency → blocks checkout
+  // Exactly what PayPal charges (same discount + rounding as create-paypal-order).
+  const providerAmount: number | null = selectedPaymentMethod === "paypal" && !isTrial
+    ? providerChargeAmount(paymentBasePrice, selectedDuration)
+    : null;
   const totalPrice: number | null = (discountedPaymentPrice === null)
     ? null
     : discountedPaymentPrice * (currentDuration?.months ?? 1);
@@ -692,6 +697,15 @@ const CompletePayment = () => {
                 </p>
               )}
 
+              {(selectedPaymentMethod === "paypal" || selectedPaymentMethod === "stripe") && !isTrial && (
+                <PaymentChargeNotice
+                  amount={providerAmount}
+                  currency={chargeCurrency}
+                  provider={selectedPaymentMethod === "paypal" ? "PayPal" : "Card (Stripe)"}
+                  referenceAll={allIsReferenceOnly ? discountedPrice * (currentDuration?.months ?? 1) : null}
+                />
+              )}
+
               <Button
                 className="w-full h-14 text-base"
                 onClick={() => selectedPaymentMethod && handlePayment(selectedPaymentMethod)}
@@ -710,8 +724,8 @@ const CompletePayment = () => {
                 {selectedPaymentMethod
                   ? (selectedPaymentMethod === "bank_transfer" || selectedPaymentMethod === "payoneer"
                       ? "Continue to payment instructions"
-                      : totalPrice !== null
-                        ? `Pay ${formatCurrency(totalPrice, paymentCurrency)} with ${selectedPaymentMethod === "paypal" ? "PayPal" : selectedPaymentMethod === "stripe" ? "Card" : "Wallet"}`
+                      : (providerAmount ?? totalPrice) !== null
+                        ? `Pay ${formatCurrency((providerAmount ?? totalPrice) as number, chargeCurrency)} with ${selectedPaymentMethod === "paypal" ? "PayPal" : selectedPaymentMethod === "stripe" ? "Card" : "Wallet"}`
                         : "Price not configured — select another currency")
                   : "Choose payment method"
                 }

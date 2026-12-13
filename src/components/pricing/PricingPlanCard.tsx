@@ -21,6 +21,8 @@ import {
   type MonetizationPlan,
 } from "./pricing-utils";
 import { PayPalCheckoutButton } from "@/components/PayPalCheckoutButton";
+import { PaymentChargeNotice, providerChargeAmount } from "@/components/PaymentChargeNotice";
+import { formatCurrency } from "@/lib/currency";
 import { ManualPaymentFlow } from "@/components/ManualPaymentFlow";
 import { useTranslation } from "react-i18next";
 import { isSqLang, variantLabel } from "@/lib/pricingSq";
@@ -74,6 +76,8 @@ export const PricingPlanCard = ({
   } : undefined);
   const displayPrice = getDiscountedMonthlyPrice(plan.monthlyPrice, packageType);
   const totalPrice = getPackageTotalPrice(plan.monthlyPrice, packageType);
+  // Exactly what PayPal will charge (server recomputes the same amount in EUR).
+  const paypalEurAmount = providerChargeAmount(plan.monthlyPriceByCurrency?.EUR, packageType);
   const savings = getPackageSavings(plan.monthlyPrice, packageType);
   const commitmentLabel = variantLabel(packageType, formatCommitmentLabel(packageType), lang);
   const enPackageBadge = formatPackageBadge(packageType);
@@ -204,21 +208,21 @@ export const PricingPlanCard = ({
               />
             ) : (
               <div className="space-y-3">
-                <div className="rounded-xl border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-                  {L(
-                    "Pagesa me PayPal përdor monedhën e konfiguruar në PayPal. Asnjë pagesë nuk nis derisa të klikoni butonin më poshtë.",
-                    "PayPal checkout uses the currently configured PayPal settlement currency. No payment is started until you click the button below.",
-                  )}
-                </div>
-                <PayPalCheckoutButton
+                <PaymentChargeNotice
+                  amount={paypalEurAmount}
+                  currency="EUR"
+                  provider="PayPal"
+                  referenceAll={totalPrice}
+                />
+                {paypalEurAmount !== null && <PayPalCheckoutButton
                   amount={totalPrice}
                   currency="EUR"
                   paymentType="one_time"
                   planKey={plan.key}
                   description={`Pulse AI - ${plan.name} (${commitmentLabel})`}
-                  label={L("Vazhdo me PayPal", "Continue with PayPal")}
+                  label={L(`Paguaj ${formatCurrency(paypalEurAmount, "EUR")} me PayPal`, `Pay ${formatCurrency(paypalEurAmount, "EUR")} with PayPal`)}
                   className="w-full"
-                />
+                />}
               </div>
             )}
           </DialogContent>
