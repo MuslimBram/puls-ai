@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8");
@@ -10,6 +10,14 @@ const deepBridge = read("supabase/migrations/20260901162500_business_knowledge_d
 const deepBridgePgcryptoFix = read("supabase/migrations/20260901162600_business_deep_scan_pgcrypto_schema_fix.sql");
 const extractor = read("supabase/functions/business-scan-extract/index.ts");
 const helper = read("supabase/functions/_shared/business-deep-scan.ts");
+const firecrawl = read("supabase/functions/_shared/firecrawl.ts");
+
+const functionSources = (dir: string): string[] =>
+  readdirSync(resolve(process.cwd(), dir)).flatMap((name) => {
+    const rel = `${dir}/${name}`;
+    if (statSync(resolve(process.cwd(), rel)).isDirectory()) return functionSources(rel);
+    return /\.(ts|tsx)$/.test(name) ? [rel] : [];
+  });
 
 describe("Business deep website scan", () => {
   it("derives scan tenant authority from JWT-bound server truth", () => {
@@ -31,7 +39,10 @@ describe("Business deep website scan", () => {
   });
 
   it("uses bounded Firecrawl v2 full-site crawl rather than the old single-page scrape", () => {
-    expect(helper).toContain('https://api.firecrawl.dev/v2/crawl');
+    expect(firecrawl).toContain('https://api.firecrawl.dev/v2');
+    expect(firecrawl).toContain("`${FIRECRAWL_API_BASE}/crawl`");
+    expect(helper).toContain("firecrawlCrawlStart(apiKey");
+    expect(helper).toContain("firecrawlCrawlStatus(apiKey");
     expect(helper).toContain("crawlEntireDomain: true");
     expect(helper).toContain("allowExternalLinks: false");
     expect(helper).toContain("allowSubdomains: false");
@@ -42,6 +53,27 @@ describe("Business deep website scan", () => {
     expect(extractor).toContain("BUSINESS_SCAN_MAX_PAGES");
     expect(extractor).toContain("clampInt(Deno.env.get(\"BUSINESS_SCAN_MAX_PAGES\"), 20, 1, 50)");
     expect(extractor).not.toContain("api.firecrawl.dev/v1/scrape");
+  });
+
+  it("calls Firecrawl only through the shared v2 client (v1 was shut down on 2026-12-10)", () => {
+    const offenders = functionSources("supabase/functions").filter((file) => {
+      const source = read(file);
+      return /api\.firecrawl\.dev\/v1/.test(source);
+    });
+    expect(offenders).toEqual([]);
+
+    const callers = functionSources("supabase/functions").filter(
+      (file) => !file.endsWith("_shared/firecrawl.ts") && /api\.firecrawl\.dev/.test(read(file)),
+    );
+    expect(callers).toEqual([]);
+
+    expect(firecrawl).toContain("`${FIRECRAWL_API_BASE}/scrape`");
+    expect(firecrawl).toContain("`${FIRECRAWL_API_BASE}/crawl/${encodeURIComponent(crawlId)}`");
+    expect(firecrawl).toContain("maxAge: 0");
+
+    for (const fn of ["scan-source-extract", "analyze-competitor", "ingest-website", "scan-and-save", "seo-audit", "scan-business-content"]) {
+      expect(read(`supabase/functions/${fn}/index.ts`)).toContain('../_shared/firecrawl.ts');
+    }
   });
 
   it("screens every page before it can become business knowledge", () => {

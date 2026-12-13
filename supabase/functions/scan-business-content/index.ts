@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { firecrawlScrape } from "../_shared/firecrawl.ts";
 import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
 
 const ALLOW_ANY_ORIGIN = false;
@@ -81,24 +82,14 @@ serve(async (req) => {
     if (!formattedUrl.startsWith("http")) formattedUrl = `https://${formattedUrl}`;
 
     console.log("Scraping:", formattedUrl);
-    const scrapeRes = await fetch("https://api.firecrawl.dev/v1/scrape", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${FIRECRAWL_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        url: formattedUrl,
-        formats: ["markdown", "links"],
-        onlyMainContent: true,
-      }),
+    const scrape = await firecrawlScrape(FIRECRAWL_API_KEY, formattedUrl, {
+      formats: ["markdown", "links"],
+      onlyMainContent: true,
     });
+    const pageTitle = scrape.data?.metadata?.title || "";
 
-    const scrapeData = await scrapeRes.json();
-    const pageTitle = scrapeData.data?.metadata?.title || scrapeData.metadata?.title || "";
-
-    if (!scrapeRes.ok) {
-      const scrapeError = scrapeData?.error || scrapeData?.message || "Scrape failed";
+    if (!scrape.ok) {
+      const scrapeError = scrape.body?.error || scrape.body?.message || "Scrape failed";
       const isUnsupportedSite =
         typeof scrapeError === "string" &&
         scrapeError.toLowerCase().includes("do not support this site");
@@ -116,7 +107,7 @@ serve(async (req) => {
       throw new Error(String(scrapeError));
     }
 
-    const markdown = scrapeData.data?.markdown || scrapeData.markdown || "";
+    const markdown = scrape.data?.markdown || "";
 
     const aiRes = await routerChatCompletion({
         model: "google/gemini-3-flash-preview",

@@ -4,6 +4,7 @@ import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
 
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { firecrawlCrawlStart, firecrawlCrawlStatus, firecrawlScrape } from "../_shared/firecrawl.ts";
 
 const ALLOW_ANY_ORIGIN = false;
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: ALLOW_ANY_ORIGIN });
@@ -166,22 +167,14 @@ serve(async (req) => {
 
     // Crawl website with Firecrawl
     console.log("Crawling:", formattedUrl, "depth:", crawl_depth);
-    const crawlRes = await fetch("https://api.firecrawl.dev/v1/crawl", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${FIRECRAWL_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        url: formattedUrl,
-        limit: Math.min(crawl_depth, 20),
-        scrapeOptions: { formats: ["markdown"], onlyMainContent: true },
-      }),
+    const crawl = await firecrawlCrawlStart(FIRECRAWL_API_KEY, {
+      url: formattedUrl,
+      limit: Math.min(crawl_depth, 20),
+      scrapeOptions: { formats: ["markdown"], onlyMainContent: true },
     });
 
-    const crawlData = await crawlRes.json();
-    if (!crawlRes.ok) {
-      const errorMsg = crawlData.error || "Crawl failed";
+    if (!crawl.ok) {
+      const errorMsg = crawl.body.error || "Crawl failed";
       await supabase.from("knowledge_sources").update({ status: "error", metadata: { error: errorMsg } }).eq("id", sourceId);
       // Return 200 with error info so the client gets a friendly message
       return new Response(JSON.stringify({
@@ -194,18 +187,16 @@ serve(async (req) => {
     }
 
     // Firecrawl crawl is async - poll for results
-    const crawlId = crawlData.id;
+    const crawlId = crawl.body.id;
     let pages: any[] = [];
     let attempts = 0;
     const maxAttempts = 30;
 
     while (attempts < maxAttempts) {
       await new Promise(r => setTimeout(r, 2000));
-      const statusRes = await fetch(`https://api.firecrawl.dev/v1/crawl/${crawlId}`, {
-        headers: { Authorization: `Bearer ${FIRECRAWL_API_KEY}` },
-      });
-      const statusData = await statusRes.json();
-      
+      const status = await firecrawlCrawlStatus(FIRECRAWL_API_KEY, String(crawlId));
+      const statusData = status.body;
+
       if (statusData.status === "completed") {
         pages = statusData.data || [];
         break;
@@ -222,17 +213,9 @@ serve(async (req) => {
 
     if (pages.length === 0) {
       // Fallback to single scrape
-      const scrapeRes = await fetch("https://api.firecrawl.dev/v1/scrape", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${FIRECRAWL_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ url: formattedUrl, formats: ["markdown"], onlyMainContent: true }),
-      });
-      const scrapeData = await scrapeRes.json();
-      if (scrapeRes.ok) {
-        pages = [scrapeData.data || scrapeData];
+      const scrape = await firecrawlScrape(FIRECRAWL_API_KEY, formattedUrl, { formats: ["markdown"], onlyMainContent: true });
+      if (scrape.ok && scrape.data) {
+        pages = [scrape.data];
       }
     }
 

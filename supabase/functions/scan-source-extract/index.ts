@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { firecrawlScrape } from "../_shared/firecrawl.ts";
 import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
 import { hasCronSecretHeader } from "../_shared/cron-auth.ts";
 
@@ -354,26 +355,14 @@ serve(async (req) => {
       let formattedUrl = url.trim();
       if (!formattedUrl.startsWith("http")) formattedUrl = `https://${formattedUrl}`;
 
-      const scrapeRes = await fetch("https://api.firecrawl.dev/v1/scrape", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${FIRECRAWL_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          url: formattedUrl,
-          formats: ["branding"],
-        }),
-      });
+      const scrape = await firecrawlScrape(FIRECRAWL_API_KEY, formattedUrl, { formats: ["branding"] });
 
-      if (!scrapeRes.ok) {
-        const errText = await scrapeRes.text();
-        throw new Error(`Scrape failed: ${scrapeRes.status} - ${errText}`);
+      if (!scrape.ok) {
+        throw new Error(`Scrape failed: ${scrape.status} - ${scrape.error}`);
       }
 
-      const scrapeData = await scrapeRes.json();
-      const branding = scrapeData?.data?.branding || scrapeData?.branding || null;
-      const metadata = scrapeData?.data?.metadata || scrapeData?.metadata || null;
+      const branding = scrape.data?.branding || null;
+      const metadata = scrape.data?.metadata || null;
 
       return new Response(JSON.stringify({
         url: formattedUrl,
@@ -439,22 +428,12 @@ serve(async (req) => {
     const FIRECRAWL_API_KEY = Deno.env.get("FIRECRAWL_API_KEY");
     if (!FIRECRAWL_API_KEY) throw new Error("FIRECRAWL_API_KEY not configured");
 
-    const scrapeRes = await fetch("https://api.firecrawl.dev/v1/scrape", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${FIRECRAWL_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        url: targetUrl,
-        formats: ["markdown", "links", "summary"],
-        onlyMainContent: false,
-      }),
+    const scrape = await firecrawlScrape(FIRECRAWL_API_KEY, targetUrl, {
+      formats: ["markdown", "links", "summary"],
+      onlyMainContent: false,
     });
-
-    const scrapeData = await scrapeRes.json();
-    if (!scrapeRes.ok) {
-      const scrapeError = scrapeData?.error || scrapeData?.message || `Failed to scrape ${typedSource.platform} source`;
+    if (!scrape.ok) {
+      const scrapeError = scrape.body?.error || scrape.body?.message || `Failed to scrape ${typedSource.platform} source`;
       const isUnsupported = typeof scrapeError === "string" && scrapeError.toLowerCase().includes("do not support this site");
 
       if (isUnsupported) {
@@ -474,8 +453,8 @@ serve(async (req) => {
       throw new Error(scrapeError);
     }
 
-    const markdown = scrapeData.data?.markdown || scrapeData.markdown || "";
-    const pageTitle = scrapeData.data?.metadata?.title || scrapeData.metadata?.title || typedSource.label || typedSource.url_or_identifier;
+    const markdown = scrape.data?.markdown || "";
+    const pageTitle = scrape.data?.metadata?.title || typedSource.label || typedSource.url_or_identifier;
     const pagesScanned = markdown ? 1 : 0;
 
     await updateScanPhase(sb, scan_id, "extracting", { pages_scanned: pagesScanned } as never);
@@ -488,7 +467,7 @@ serve(async (req) => {
     let services: Array<{ title?: string; description?: string }> = [];
     let recentPosts: Array<{ title?: string; description?: string }> = [];
     let offers: Array<{ title?: string; description?: string }> = [];
-    let profileSummary = scrapeData.data?.summary || scrapeData.summary || "";
+    let profileSummary = scrape.data?.summary || "";
     let businessSummary = "";
     let toneOfVoice = "";
     let suggestedKeywords: string[] = [];

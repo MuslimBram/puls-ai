@@ -1,4 +1,5 @@
 import { getServiceKey } from "./admin-client.ts";
+import { firecrawlCrawlStart, firecrawlCrawlStatus } from "./firecrawl.ts";
 
 export type CrawlPage = {
   markdown?: string;
@@ -170,23 +171,19 @@ export function buildEvidenceInput(pages: SafePage[]): string {
 
 export async function crawlWebsiteDeep(apiKey: string, rootUrl: string, limit: number): Promise<CrawlPage[]> {
   const normalizedRoot = normalizeScanUrl(rootUrl);
-  const startResponse = await fetch("https://api.firecrawl.dev/v2/crawl", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      url: normalizedRoot,
-      limit,
-      crawlEntireDomain: true,
-      allowExternalLinks: false,
-      allowSubdomains: false,
-      sitemap: "include",
-      ignoreQueryParameters: true,
-      deduplicateSimilarURLs: true,
-      scrapeOptions: { formats: ["markdown", "links"], onlyMainContent: false },
-    }),
+  const startResponse = await firecrawlCrawlStart(apiKey, {
+    url: normalizedRoot,
+    limit,
+    crawlEntireDomain: true,
+    allowExternalLinks: false,
+    allowSubdomains: false,
+    sitemap: "include",
+    ignoreQueryParameters: true,
+    deduplicateSimilarURLs: true,
+    scrapeOptions: { formats: ["markdown", "links"], onlyMainContent: false },
   });
 
-  const started = await startResponse.json().catch(() => ({}));
+  const started = startResponse.body;
   if (!startResponse.ok) {
     if (startResponse.status === 402) throw new Error("Firecrawl credits insufficient for configured deep-scan page limit");
     throw new Error(typeof started?.error === "string" ? started.error : "Website crawl failed to start");
@@ -201,10 +198,8 @@ export async function crawlWebsiteDeep(apiKey: string, rootUrl: string, limit: n
   let latestPages: CrawlPage[] = [];
   while (Date.now() < deadline) {
     await sleep(2_000);
-    const statusResponse = await fetch(`https://api.firecrawl.dev/v2/crawl/${encodeURIComponent(crawlId)}`, {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    });
-    const status = await statusResponse.json().catch(() => ({}));
+    const statusResponse = await firecrawlCrawlStatus(apiKey, crawlId);
+    const status = statusResponse.body;
     if (!statusResponse.ok) throw new Error(typeof status?.error === "string" ? status.error : "Website crawl status failed");
     if (Array.isArray(status?.data)) latestPages = status.data.slice(0, limit) as CrawlPage[];
     if (status?.status === "completed") return latestPages;
