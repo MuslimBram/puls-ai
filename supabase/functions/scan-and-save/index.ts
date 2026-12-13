@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { firecrawlScrape } from "../_shared/firecrawl.ts";
 
 const ALLOW_ANY_ORIGIN = false;
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: ALLOW_ANY_ORIGIN });
@@ -60,32 +61,22 @@ Deno.serve(async (req) => {
     console.log(`Scanning: ${formattedUrl} as "${scan_name}" (${scan_type})`);
 
     // Scrape with Firecrawl
-    const scrapeResponse = await fetch("https://api.firecrawl.dev/v1/scrape", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        url: formattedUrl,
-        formats: ["markdown", "links"],
-        onlyMainContent: true,
-      }),
+    const scrape = await firecrawlScrape(apiKey, formattedUrl, {
+      formats: ["markdown", "links"],
+      onlyMainContent: true,
     });
 
-    const scrapeData = await scrapeResponse.json();
-
-    if (!scrapeResponse.ok) {
-      console.error("Firecrawl error:", scrapeData);
+    if (!scrape.ok) {
+      console.error("Firecrawl error:", scrape.body);
       return new Response(
-        JSON.stringify({ error: scrapeData.error || `Skanimi dështoi (${scrapeResponse.status})` }),
-        { status: scrapeResponse.status, headers: { ...getCors(req), "Content-Type": "application/json" } }
+        JSON.stringify({ error: scrape.body.error || `Skanimi dështoi (${scrape.status})` }),
+        { status: scrape.status, headers: { ...getCors(req), "Content-Type": "application/json" } }
       );
     }
 
-    const markdown = scrapeData.data?.markdown || scrapeData.markdown || "";
-    const links = scrapeData.data?.links || scrapeData.links || [];
-    const metadata = scrapeData.data?.metadata || scrapeData.metadata || {};
+    const markdown = scrape.data?.markdown || "";
+    const links = scrape.data?.links || [];
+    const metadata = scrape.data?.metadata || {};
 
     // Save to admin_saved_scans using service role
     const supabaseAdmin = createClient(

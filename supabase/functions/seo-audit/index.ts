@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { firecrawlScrape } from "../_shared/firecrawl.ts";
 import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
 
 const ALLOW_ANY_ORIGIN = false;
@@ -36,29 +37,19 @@ serve(async (req) => {
     console.log("SEO Audit for:", formattedUrl);
 
     // Scrape with Firecrawl - get HTML + markdown + links
-    const scrapeRes = await fetch("https://api.firecrawl.dev/v1/scrape", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${FIRECRAWL_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        url: formattedUrl,
-        formats: ["markdown", "html", "links"],
-        onlyMainContent: false,
-      }),
+    const scrape = await firecrawlScrape(FIRECRAWL_API_KEY, formattedUrl, {
+      formats: ["markdown", "html", "links"],
+      onlyMainContent: false,
     });
 
-    if (!scrapeRes.ok) {
-      const errText = await scrapeRes.text();
-      throw new Error(`Scrape failed: ${scrapeRes.status} - ${errText}`);
+    if (!scrape.ok) {
+      throw new Error(`Scrape failed: ${scrape.status} - ${scrape.error}`);
     }
 
-    const scrapeData = await scrapeRes.json();
-    const html = scrapeData?.data?.html || scrapeData?.html || "";
-    const markdown = scrapeData?.data?.markdown || scrapeData?.markdown || "";
-    const links = scrapeData?.data?.links || scrapeData?.links || [];
-    const metadata = scrapeData?.data?.metadata || scrapeData?.metadata || {};
+    const html = scrape.data?.html || "";
+    const markdown = scrape.data?.markdown || "";
+    const links = scrape.data?.links || [];
+    const metadata = scrape.data?.metadata || {};
 
     // Extract basic SEO signals from HTML
     const titleMatch = html.match(/<title[^>]*>(.*?)<\/title>/i);

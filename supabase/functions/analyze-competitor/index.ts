@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { firecrawlScrape } from "../_shared/firecrawl.ts";
 import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
 import { hasCronSecretHeader } from "../_shared/cron-auth.ts";
 
@@ -301,22 +302,14 @@ async function scanSingleCompetitor(
 
     for (const url of urls) {
       try {
-        const scrapeRes = await fetch("https://api.firecrawl.dev/v1/scrape", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${firecrawlKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: true }),
-        });
-        if (scrapeRes.ok) {
-          const data = await scrapeRes.json();
-          const md = data?.data?.markdown || data?.markdown || "";
+        const scrape = await firecrawlScrape(firecrawlKey, url, { formats: ["markdown"], onlyMainContent: true });
+        if (scrape.ok) {
+          const md = scrape.data?.markdown || "";
           if (md.length > 50) {
             scrapedPages.push({
               url,
               content: md.slice(0, 3000),
-              title: data?.data?.metadata?.title || url,
+              title: scrape.data?.metadata?.title || url,
             });
           }
         }
