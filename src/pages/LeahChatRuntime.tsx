@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { LeahThreadList, type LeahThread } from "@/components/leah/LeahThreadList";
 import { toast } from "@/components/ui/sonner";
 import { LeahChatNavigator, LeahGenerationTimer, LeahScrollUpButton, formatDuration, leahMessageId } from "@/components/leah/LeahChatNavigator";
+import { LeahBillingCard } from "@/components/leah/LeahBillingCard";
 
 type MediaKind = "image" | "video" | "voice";
 type MediaJob = { id: string; kind: MediaKind; status: string; output_path: string | null; error: string | null; prompt?: string; created_at?: string };
@@ -428,7 +429,9 @@ ${p.text}`).join("\n\n---\n\n");
         <p className="mt-1 text-sm text-muted-foreground">LEAH orkestrohet nga AI kryesor i Pulse AI për lidhje, skedarë dhe gjenerim të kontrolluar.</p>
       </div>
       {isAdmin && <LeahThreadList threads={threads} activeId={threadId} onOpen={(id) => void openThread(id)} onNew={newThread} onRename={renameThread} onDelete={deleteThread} onPin={pinThread} onArchive={archiveThread} onShare={shareThread} onDownload={downloadThread} />}
-      {error && <Alert variant="destructive"><AlertTitle>LEAH</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+      {error && /entitlement (is not active|has expired)/i.test(error) && workspace?.id
+        ? <LeahBillingCard workspaceId={workspace.id} reason={error} />
+        : error && <Alert variant="destructive"><AlertTitle>LEAH</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {!initializing && user && !workspace?.id && <Card>
         <CardHeader><CardTitle>Zgjidh biznesin</CardTitle></CardHeader>
         <CardContent className="space-y-3">

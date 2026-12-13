@@ -31,6 +31,140 @@ function publicError(message: string, status: number): string {
   return message;
 }
 
+const BILLING_ORIGINS = new Set(["https://pulse-bos.com", "https://www.pulse-bos.com"]);
+
+function billingOrigin(req: Request): string {
+  const origin = req.headers.get("origin") ?? "";
+  if (BILLING_ORIGINS.has(origin)) return origin;
+  try {
+    const u = new URL(origin);
+    if (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1")) return u.origin;
+  } catch { /* fall through */ }
+  const configured = Deno.env.get("PUBLIC_SITE_URL") ?? "";
+  return BILLING_ORIGINS.has(configured) ? configured : "https://pulse-bos.com";
+}
+
+async function stripePost(path: string, form: URLSearchParams, key: string): Promise<Record<string, unknown>> {
+  const res = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/x-www-form-urlencoded" },
+    body: form,
+  });
+  const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+  if (!res.ok) {
+    console.error("[LEAH-BILLING] Stripe error", path, res.status);
+    throw new Error("Payment provider rejected the request");
+  }
+  return data;
+}
+
+// LEAH is bought separately from the Pulse AI plans. These actions work before
+// the workspace has an entitlement, so they sit ahead of the entitlement gate.
+async function handleBilling(
+  req: Request,
+  action: string,
+  body: Record<string, unknown>,
+  user: { id: string; email?: string | null },
+  workspaceId: string,
+): Promise<Response> {
+  const { data: entitlement, error: entitlementError } = await admin
+    .from("leah_workspace_entitlements")
+    .select("status, valid_until, billing_provider, billing_customer_ref")
+    .eq("workspace_id", workspaceId)
+    .maybeSingle();
+  if (entitlementError) throw entitlementError;
+
+  if (action === "billing.plans") {
+    const { data: plans, error } = await admin
+      .from("leah_billing_plans")
+      .select("plan_key, name, description, concurrency_limit, included_monthly_tokens, storage_bytes_limit, included_monthly_deploys, ai_funding_mode")
+      .eq("is_active", true)
+      .not("stripe_price_id", "is", null)
+      .order("sort_order")
+      .order("plan_key");
+    if (error) throw error;
+    return json(req, {
+      plans: plans ?? [],
+      entitlement: entitlement
+        ? { status: entitlement.status, valid_until: entitlement.valid_until, can_manage: Boolean(entitlement.billing_customer_ref) }
+        : null,
+    });
+  }
+
+  // Buying or managing a subscription is for the workspace owner or admin only.
+  const { data: canBill, error: billError } = await admin.rpc("has_workspace_role_for_user", {
+    _user_id: user.id,
+    _workspace_id: workspaceId,
+    _roles: ["owner", "admin"],
+  });
+  if (billError) throw billError;
+  if (!canBill) return json(req, { error: "Only a workspace owner or admin can manage LEAH billing" }, 403);
+
+  const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
+  if (!stripeKey) return json(req, { error: "stripe_unavailable" }, 503);
+  const origin = billingOrigin(req);
+
+  if (action === "billing.portal") {
+    if (!entitlement?.billing_customer_ref || entitlement.billing_provider !== "stripe") {
+      return json(req, { error: "No LEAH subscription to manage" }, 404);
+    }
+    const session = await stripePost("billing_portal/sessions", new URLSearchParams({
+      customer: String(entitlement.billing_customer_ref),
+      return_url: `${origin}/leah`,
+    }), stripeKey);
+    return json(req, { url: session.url });
+  }
+
+  if (action === "billing.checkout") {
+    const planKey = typeof body.plan_key === "string" ? body.plan_key.trim() : "";
+    if (!/^[a-z0-9_]{2,40}$/.test(planKey)) throw new Error("plan_key is required");
+
+    const active = entitlement && ACTIVE_ENTITLEMENT_STATUSES.has(entitlement.status) &&
+      !(entitlement.valid_until && Date.parse(entitlement.valid_until) <= Date.now());
+    if (active && entitlement?.billing_provider) {
+      return json(req, { error: "LEAH is already active for this workspace" }, 409);
+    }
+
+    const { data: plan, error: planError } = await admin
+      .from("leah_billing_plans")
+      .select("plan_key, stripe_price_id, is_active")
+      .eq("plan_key", planKey)
+      .maybeSingle();
+    if (planError) throw planError;
+    if (!plan || !plan.is_active || !plan.stripe_price_id) return json(req, { error: "This LEAH plan is not available" }, 404);
+
+    const metadata: Record<string, string> = {
+      product: "leah",
+      workspace_id: workspaceId,
+      leah_plan_key: plan.plan_key,
+      user_id: user.id,
+    };
+    const form = new URLSearchParams({
+      mode: "subscription",
+      "line_items[0][price]": plan.stripe_price_id,
+      "line_items[0][quantity]": "1",
+      success_url: `${origin}/leah?billing=success`,
+      cancel_url: `${origin}/leah?billing=cancelled`,
+      client_reference_id: workspaceId,
+      allow_promotion_codes: "true",
+    });
+    if (entitlement?.billing_customer_ref && entitlement.billing_provider === "stripe") {
+      form.set("customer", String(entitlement.billing_customer_ref));
+    } else if (user.email) {
+      form.set("customer_email", user.email);
+    }
+    for (const [k, v] of Object.entries(metadata)) {
+      form.set(`metadata[${k}]`, v);
+      form.set(`subscription_data[metadata][${k}]`, v);
+    }
+    const session = await stripePost("checkout/sessions", form, stripeKey);
+    if (typeof session.url !== "string") throw new Error("Payment provider returned no checkout link");
+    return json(req, { url: session.url });
+  }
+
+  throw new Error("Invalid LEAH billing action");
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: getCors(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
@@ -78,6 +212,11 @@ serve(async (req) => {
       ? "admin"
       : resolvedRole;
     if (!role) return json(req, { error: "Workspace access denied" }, 403);
+
+    const billingAction = typeof body.action === "string" ? body.action : "";
+    if (billingAction.startsWith("billing.")) {
+      return await handleBilling(req, billingAction, body, user, workspaceId);
+    }
 
     const isAdmin = ADMIN_ROLES.has(role);
     const { data: entitlement, error: entitlementError } = await admin

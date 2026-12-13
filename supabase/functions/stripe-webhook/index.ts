@@ -9,6 +9,7 @@ const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: ALLOW_
 
 import { indexPlanPrices, indexPricingCatalogByProductId, loadPricingCatalogRows } from "../_shared/monetization-catalog.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { isLeahMetadata, leahLifecycleFromSubscription, leahWorkspaceId } from "../_shared/leah-billing.ts";
 
 let PRODUCT_MAP: Record<string, string> = {};
 let PLAN_PRICES: Record<string, number> = {};
@@ -474,6 +475,92 @@ serve(async (req) => {
         }
       }
     };
+
+    /**
+     * LEAH is sold separately from the Pulse AI plans. Its subscriptions carry
+     * metadata.product = "leah" and must never reach the Pulse plan logic below,
+     * which would overwrite the customer's Pulse subscription. Returns true when
+     * the event belonged to LEAH and has been handled.
+     */
+    const handleLeahStripeEvent = async (ev: Stripe.Event): Promise<boolean> => {
+      let subscription: Stripe.Subscription | null = null;
+      if (
+        ev.type === "customer.subscription.created" ||
+        ev.type === "customer.subscription.updated" ||
+        ev.type === "customer.subscription.deleted"
+      ) {
+        const candidate = ev.data.object as Stripe.Subscription;
+        if (!isLeahMetadata(candidate.metadata)) return false;
+        subscription = candidate;
+      } else if (ev.type === "invoice.payment_succeeded" || ev.type === "invoice.payment_failed") {
+        const invoice = ev.data.object as unknown as {
+          subscription?: string | { id: string } | null;
+          parent?: { subscription_details?: { subscription?: string | null } | null } | null;
+        };
+        const ref = typeof invoice.subscription === "string"
+          ? invoice.subscription
+          : invoice.subscription?.id ?? invoice.parent?.subscription_details?.subscription ?? null;
+        if (!ref) return false;
+        const candidate = await stripe.subscriptions.retrieve(ref);
+        if (!isLeahMetadata(candidate.metadata)) return false;
+        subscription = candidate;
+      } else if (ev.type === "checkout.session.completed") {
+        // The entitlement follows from the subscription events; nothing else to do.
+        return isLeahMetadata((ev.data.object as Stripe.Checkout.Session).metadata);
+      } else {
+        return false;
+      }
+
+      const workspaceId = leahWorkspaceId(subscription.metadata);
+      if (!workspaceId) {
+        console.warn("[STRIPE-WEBHOOK] LEAH subscription without a valid workspace_id; ignored");
+        return true;
+      }
+      const lifecycle = leahLifecycleFromSubscription(subscription as never, Date.now());
+      if (!lifecycle) {
+        console.log(`[STRIPE-WEBHOOK] LEAH status ${subscription.status} does not change the entitlement`);
+        return true;
+      }
+      const customerRef = typeof subscription.customer === "string" ? subscription.customer : subscription.customer?.id ?? null;
+      const { error: leahError } = await supabase.rpc("leah_apply_billing_entitlement_event", {
+        _workspace_id: workspaceId,
+        _provider: "stripe",
+        _provider_event_id: ev.id,
+        _action: lifecycle.action,
+        _valid_until: lifecycle.validUntil,
+        _provider_subscription_ref: subscription.id,
+        _provider_customer_ref: customerRef,
+        _metadata: {
+          event_type: ev.type,
+          subscription_status: subscription.status,
+          leah_plan_key: subscription.metadata?.leah_plan_key ?? null,
+        },
+      });
+      if (leahError) {
+        // A cancel for a workspace that was never activated is not an error to retry.
+        if (String(leahError.message).includes("LEAH_ENTITLEMENT_NOT_ACTIVATED")) {
+          console.warn("[STRIPE-WEBHOOK] LEAH event for a workspace that was never activated; ignored");
+          return true;
+        }
+        throw leahError;
+      }
+      const planKey = subscription.metadata?.leah_plan_key;
+      if (lifecycle.action === "activate" && typeof planKey === "string" && planKey) {
+        const { error: limitsError } = await supabase.rpc("leah_apply_plan_limits", {
+          _workspace_id: workspaceId,
+          _plan_key: planKey,
+        });
+        if (limitsError) throw limitsError;
+      }
+      return true;
+    };
+
+    if (await handleLeahStripeEvent(event)) {
+      if (idempotencyKey) await supabase.from("integration_event_logs").update({ status: "success" }).eq("idempotency_key", idempotencyKey);
+      return new Response(JSON.stringify({ received: true, product: "leah" }), {
+        headers: { ...getCors(req), "Content-Type": "application/json" },
+      });
+    }
 
     switch (event.type) {
       case "customer.subscription.created": {
