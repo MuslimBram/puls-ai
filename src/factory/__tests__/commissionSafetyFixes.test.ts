@@ -94,3 +94,11 @@ describe("other money and call fixes", () => {
     expect(twilioInbound).toContain("return buildIvrNodeTwiml(currentNode, nodes, edges, inboundUrl, statusCallbackUrl);");
   });
 });
+
+describe("generate-commissions can run at all", () => {
+  it("does not call .catch on a Supabase builder (it threw and returned 500)", () => {
+    const gen = read("supabase/functions/generate-commissions/index.ts");
+    expect(gen).not.toMatch(/\.rpc\([^)]*\)\.catch\(/);
+    expect(gen).toContain('const { error: syncErr } = await supabase.rpc("sync_referral_statuses");');
+  });
+});
