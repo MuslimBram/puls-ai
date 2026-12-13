@@ -139,6 +139,9 @@ Deno.serve(async (req) => {
     .eq("workspace_id", workspaceId)
     .eq("channel_type", "voip")
     .eq("is_enabled", true)
+    .order("voice_ai_enabled", { ascending: false })
+    .order("created_at", { ascending: true })
+    .limit(1)
     .maybeSingle();
 
   if (!ch?.voice_ai_enabled) {

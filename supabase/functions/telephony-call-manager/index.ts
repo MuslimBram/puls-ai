@@ -68,13 +68,16 @@ serve(async (req) => {
       });
     }
 
-    const { data: voipChannel } = await supabase
+    // Several lines may be connected: use the one the caller picked (channel_id),
+    // otherwise the oldest enabled line.
+    let lineQuery = supabase
       .from("channels")
       .select("id,settings,credentials_encrypted")
       .eq("workspace_id", workspace_id)
       .eq("channel_type", "voip")
-      .eq("is_enabled", true)
-      .single();
+      .eq("is_enabled", true);
+    if (typeof body.channel_id === "string" && body.channel_id) lineQuery = lineQuery.eq("id", body.channel_id);
+    const { data: voipChannel } = await lineQuery.order("created_at", { ascending: true }).limit(1).maybeSingle();
 
     if (!voipChannel?.settings) {
       throw new Error("No telephony provider configured. Please connect your VoIP provider in Settings → Telephony.");

@@ -404,8 +404,26 @@ Deno.serve(async (req) => {
         ? addVoipCiphertextCompatibility(channelType, safeSettings, encryptedCredentials)
         : safeSettings;
 
-      const { data: existing } = await sb.from("channels")
-        .select("id").eq("workspace_id", workspaceId).eq("channel_type", channelType).limit(1).maybeSingle();
+      // A workspace can connect several telephony lines (numbers and provider
+      // accounts). channel_id edits one line, add_line creates another, and with
+      // neither the first line is updated (older clients).
+      const targetLineId = body.channel_id ? String(body.channel_id).trim() : "";
+      const { data: lineRows } = await sb.from("channels")
+        .select("id,settings,is_enabled").eq("workspace_id", workspaceId).eq("channel_type", channelType)
+        .order("created_at", { ascending: true });
+      const lines = lineRows ?? [];
+      let existing: { id: string } | null = null;
+      if (targetLineId) {
+        existing = lines.find((l) => l.id === targetLineId) ?? null;
+        if (!existing) return json(req, { error: "Telephony line not found in this workspace" }, 404);
+      } else if (body.add_line !== true) {
+        existing = lines[0] ?? null;
+      }
+      const normalizeNumber = (n: unknown) => String(n ?? "").replace(/[^\d+]/g, "");
+      const newNumber = normalizeNumber(settingsIn.phone_number);
+      if (newNumber && lines.some((l) => l.id !== existing?.id && l.is_enabled !== false && normalizeNumber(asRecord(l.settings).phone_number) === newNumber)) {
+        return json(req, { error: "This number is already connected as another telephony line" }, 400);
+      }
       const isNewChannel = !existing?.id;
       let businessId = body.business_id ? String(body.business_id).trim() : null;
       // The telephony form does not send business_id. For a new channel, bind to the
@@ -510,17 +528,42 @@ Deno.serve(async (req) => {
         encryptedCredentials,
       );
 
-      const { data: existing } = await sb.from("channels")
-        .select("id")
-        .eq("workspace_id", workspaceId)
-        .eq("channel_type", channelType)
-        .limit(1)
-        .maybeSingle();
+      // Several Twilio lines can coexist under channel_type "voip" (see the
+      // Telnyx/Plivo/Vonage/SIP branch above for the channel_id / add_line rules).
+      const twilioLineId = body.channel_id ? String(body.channel_id).trim() : "";
+      const multiLine = channelType === "voip";
+      let existing: { id: string } | null = null;
+      if (multiLine) {
+        const { data: lineRows } = await sb.from("channels")
+          .select("id,settings,is_enabled").eq("workspace_id", workspaceId).eq("channel_type", channelType)
+          .order("created_at", { ascending: true });
+        const lines = lineRows ?? [];
+        if (twilioLineId) {
+          existing = lines.find((l) => l.id === twilioLineId) ?? null;
+          if (!existing) return json(req, { error: "Telephony line not found in this workspace" }, 404);
+        } else if (body.add_line !== true) {
+          existing = lines[0] ?? null;
+        }
+        const normalizeNumber = (n: unknown) => String(n ?? "").replace(/[^\d+]/g, "");
+        const newNumber = normalizeNumber(phoneNumber);
+        if (newNumber && lines.some((l) => l.id !== existing?.id && l.is_enabled !== false && normalizeNumber(asRecord(l.settings).phone_number) === newNumber)) {
+          return json(req, { error: "This number is already connected as another telephony line" }, 400);
+        }
+      } else {
+        const { data: single } = await sb.from("channels")
+          .select("id").eq("workspace_id", workspaceId).eq("channel_type", channelType).limit(1).maybeSingle();
+        existing = single;
+      }
 
       const isNewChannel = !existing?.id;
 
       // ── R111-C1: BUSINESS BINDING VALIDATION FOR TWILIO ──────────────────
-      const businessId = body.business_id ? String(body.business_id).trim() : null;
+      let businessId = body.business_id ? String(body.business_id).trim() : null;
+      if (!businessId && isNewChannel) {
+        const { data: ownBusinesses } = await sb.from("business_profiles")
+          .select("id").eq("workspace_id", workspaceId).limit(2);
+        if (ownBusinesses?.length === 1) businessId = ownBusinesses[0].id as string;
+      }
       const businessValidation = await validateBusinessBinding(sb, businessId, workspaceId, isNewChannel);
       if (!businessValidation.valid) {
         return json(req, { error: businessValidation.error }, 400);
@@ -581,11 +624,12 @@ Deno.serve(async (req) => {
     // ── STATUS ─────────────────────────────────────────────────────────────
     if (action === "status") {
       const channelType = String(body.channel_type ?? "voip");
-      const { data: channel } = await sb.from("channels")
+      let statusQuery = sb.from("channels")
         .select("id,connection_status,is_enabled,settings,credentials_encrypted,updated_at")
         .eq("workspace_id", workspaceId)
-        .eq("channel_type", channelType)
-        .maybeSingle();
+        .eq("channel_type", channelType);
+      if (body.channel_id) statusQuery = statusQuery.eq("id", String(body.channel_id).trim());
+      const { data: channel } = await statusQuery.order("created_at", { ascending: true }).limit(1).maybeSingle();
 
       if (!channel) return json(req, { configured: false });
 
@@ -612,7 +656,7 @@ Deno.serve(async (req) => {
 
     // ── REVOKE ─────────────────────────────────────────────────────────────
     if (action === "revoke") {
-      await sb.from("channels")
+      let revokeQuery = sb.from("channels")
         .update({
           is_enabled: false,
           connection_status: "disconnected",
@@ -622,6 +666,9 @@ Deno.serve(async (req) => {
         })
         .eq("workspace_id", workspaceId)
         .eq("channel_type", String(body.channel_type ?? "voip"));
+      // With several lines, channel_id disconnects only that line.
+      if (body.channel_id) revokeQuery = revokeQuery.eq("id", String(body.channel_id).trim());
+      await revokeQuery;
 
       return json(req, { ok: true, revoked: true });
     }

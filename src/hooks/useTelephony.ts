@@ -28,6 +28,7 @@ export const useTelephony = () => {
       const { data } = await supabase
         .from("channels").select("id, settings")
         .eq("workspace_id", workspace!.id).eq("channel_type", "voip").eq("is_enabled", true)
+        .order("created_at", { ascending: true }).limit(1)
         .maybeSingle();
       return data;
     },
