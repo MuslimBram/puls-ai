@@ -219,3 +219,29 @@ export function busiestPlatform(platforms: string[], messages: AudienceMessage[]
   }
   return best;
 }
+
+const TITLE_STOPWORDS = new Set([
+  "the", "and", "for", "with", "your", "our", "you", "from", "into", "that", "this", "how", "why", "what",
+  "dhe", "për", "me", "nga", "një", "tuaj", "tuaja", "juaj", "juaja", "ose",
+]);
+
+/** Fjalët me kuptim të një titulli (pa shenja, pa fjalë të shkurtra e pa fjalë lidhëse). */
+export function titleTokens(title: string): Set<string> {
+  const words = String(title ?? "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 3 && !TITLE_STOPWORDS.has(w));
+  return new Set(words);
+}
+
+/** Dy tituj që thonë pothuajse të njëjtën gjë (ngjashmëri Jaccard e fjalëve ≥ 0.6). */
+export function isNearDuplicateTitle(a: string, b: string, threshold = 0.6): boolean {
+  const ta = titleTokens(a);
+  const tb = titleTokens(b);
+  if (!ta.size || !tb.size) return a.trim().toLowerCase() === b.trim().toLowerCase();
+  let inter = 0;
+  for (const t of ta) if (tb.has(t)) inter++;
+  return inter / (ta.size + tb.size - inter) >= threshold;
+}
