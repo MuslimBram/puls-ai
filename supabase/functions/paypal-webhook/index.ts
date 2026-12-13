@@ -16,6 +16,8 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { getServiceKey } from "../_shared/admin-client.ts";
 import { getPayPalSandboxMode } from "../_shared/paypal-config.ts";
+import { leahLifecycleFromPayPal, parseLeahPayPalCustomId } from "../_shared/leah-billing.ts";
+import { getPayPalSaleSubscriptionId, getPayPalSubscription, paypalToken } from "../_shared/leah-paypal.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -126,24 +128,7 @@ async function handlePayPalRefund(
 
   const nextStatus = eventType === "PAYMENT.CAPTURE.REVERSED" ? "reversed" : "refunded";
   if (txn.status !== "refunded" && txn.status !== "reversed") {
-    if (txn.workspace_id && txn.payment_type !== "donation") {
-      const { error: entitlementError } = await sb.rpc("leah_apply_billing_entitlement_event", {
-        _workspace_id: txn.workspace_id,
-        _provider: "paypal",
-        _provider_event_id: String(event.id),
-        _action: "refund",
-        _valid_until: null,
-        _provider_subscription_ref: txn.paypal_order_id,
-        _provider_customer_ref: txn.paypal_payer_id,
-        _metadata: {
-          event_type: eventType,
-          paypal_order_id: txn.paypal_order_id,
-          paypal_capture_id: txn.paypal_capture_id ?? refs.captureId,
-        },
-      });
-      if (entitlementError) throw entitlementError;
-    }
-
+    // A refunded Pulse plan payment does not touch LEAH; LEAH has its own subscription refunds.
     const { error: transactionError } = await sb
       .from("paypal_transactions")
       .update({
@@ -220,6 +205,76 @@ async function handlePayPalFailedPayment(
     })
     .eq("id", txn.id);
   if (error) throw error;
+}
+
+const LEAH_PAYPAL_EVENT_TYPES = new Set([
+  "BILLING.SUBSCRIPTION.ACTIVATED",
+  "BILLING.SUBSCRIPTION.RE-ACTIVATED",
+  "BILLING.SUBSCRIPTION.PAYMENT.FAILED",
+  "BILLING.SUBSCRIPTION.SUSPENDED",
+  "BILLING.SUBSCRIPTION.EXPIRED",
+  "BILLING.SUBSCRIPTION.CANCELLED",
+  "PAYMENT.SALE.COMPLETED",
+  "PAYMENT.SALE.REFUNDED",
+  "PAYMENT.SALE.REVERSED",
+]);
+
+/**
+ * LEAH is sold separately from the Pulse AI plans with a PayPal subscription whose
+ * custom_id is "leah:<workspace>:<plan>". The subscription is read back from PayPal
+ * (not trusted from the payload) before the entitlement changes. Returns true when the
+ * event belonged to a LEAH subscription.
+ */
+async function handleLeahPayPalEvent(
+  sb: ReturnType<typeof createClient>,
+  event: Record<string, unknown>,
+  eventType: string,
+): Promise<boolean> {
+  const resource = (event.resource as Record<string, unknown> | undefined) ?? {};
+  const token = await paypalToken();
+  let subscriptionId: string | null;
+  if (eventType === "PAYMENT.SALE.COMPLETED") subscriptionId = stringOrNull(resource.billing_agreement_id);
+  else if (eventType === "PAYMENT.SALE.REFUNDED" || eventType === "PAYMENT.SALE.REVERSED") {
+    const saleId = stringOrNull(resource.sale_id);
+    subscriptionId = saleId ? await getPayPalSaleSubscriptionId(token, saleId) : null;
+  } else subscriptionId = stringOrNull(resource.id);
+  if (!subscriptionId || !subscriptionId.startsWith("I-")) return false;
+
+  const subscription = await getPayPalSubscription(token, subscriptionId);
+  const target = parseLeahPayPalCustomId(subscription.custom_id);
+  if (!target) return false;
+
+  const lifecycle = leahLifecycleFromPayPal(eventType, subscription, Date.now());
+  if (!lifecycle) {
+    console.log(`[PayPal] LEAH event ${eventType} does not change the entitlement`);
+    return true;
+  }
+
+  const { error } = await sb.rpc("leah_apply_billing_entitlement_event", {
+    _workspace_id: target.workspaceId,
+    _provider: "paypal",
+    _provider_event_id: String(event.id),
+    _action: lifecycle.action,
+    _valid_until: lifecycle.validUntil,
+    _provider_subscription_ref: subscriptionId,
+    _provider_customer_ref: null,
+    _metadata: { event_type: eventType, subscription_status: subscription.status ?? null, leah_plan_key: target.planKey },
+  });
+  if (error) {
+    if (String(error.message).includes("LEAH_ENTITLEMENT_NOT_ACTIVATED")) {
+      console.warn("[PayPal] LEAH event for a workspace that was never activated; ignored");
+      return true;
+    }
+    throw error;
+  }
+  if (lifecycle.action === "activate") {
+    const { error: limitsError } = await sb.rpc("leah_apply_plan_limits", {
+      _workspace_id: target.workspaceId,
+      _plan_key: target.planKey,
+    });
+    if (limitsError) throw limitsError;
+  }
+  return true;
 }
 
 /** Fail-closed PayPal signature verification via Verify-Webhook-Signature API */
@@ -377,6 +432,7 @@ serve(async (req) => {
   }
 
   // ── PROCESS EVENT ─────────────────────────────────────────────────────────
+  let leahEvent = false;
   try {
     const eventData = event?.resource ?? {};
 
@@ -442,6 +498,11 @@ serve(async (req) => {
       }
     }
 
+    if (LEAH_PAYPAL_EVENT_TYPES.has(eventType)) {
+      leahEvent = true;
+      await handleLeahPayPalEvent(sb, event, eventType);
+    }
+
     if (REFUND_EVENT_TYPES.has(eventType)) {
       await handlePayPalRefund(sb, event, eventType);
     } else if (FAILED_PAYMENT_EVENT_TYPES.has(eventType)) {
@@ -461,6 +522,10 @@ serve(async (req) => {
 
   } catch (e: any) {
     console.error("[PayPal] Processing error:", e.message);
+    // A LEAH event that failed must be retried by PayPal, so release the idempotency claim.
+    if (leahEvent) {
+      await sb.from("processed_webhook_events").delete().eq("id", claimed!.id).catch(() => {});
+    }
     return json({ error: "processing_error" }, 500);
   }
 });

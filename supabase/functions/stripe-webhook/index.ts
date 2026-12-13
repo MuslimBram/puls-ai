@@ -311,43 +311,8 @@ serve(async (req) => {
       const { error } = await supabase.from("subscriptions").update(updateData).eq("user_id", user.id);
       if (error) throw error;
 
-      const lifecycleAction = ["canceled", "unpaid"].includes(status)
-        ? "cancel"
-        : status === "past_due"
-          ? "grace"
-          : ["active", "trialing"].includes(status)
-            ? "activate"
-            : null;
-
-      if (workspaceId && providerEventId && lifecycleAction) {
-        const validUntil = lifecycleAction === "grace"
-          ? String(updateData.grace_period_end)
-          : lifecycleAction === "activate"
-            ? status === "trialing" && subscription.trial_end
-              ? new Date(subscription.trial_end * 1000).toISOString()
-              : packageEndAt
-            : null;
-        const { error: entitlementError } = await supabase.rpc("leah_apply_billing_entitlement_event", {
-          _workspace_id: workspaceId,
-          _provider: "stripe",
-          _provider_event_id: providerEventId,
-          _action: lifecycleAction,
-          _valid_until: validUntil,
-          _provider_subscription_ref: subscription.id,
-          _provider_customer_ref: customerId,
-          _metadata: {
-            event_type: "stripe_subscription",
-            subscription_status: status,
-            plan_key: plan,
-            package_type: packageType,
-          },
-        });
-        if (entitlementError) throw entitlementError;
-      } else if (workspaceId && providerEventId) {
-        console.log("[STRIPE-WEBHOOK] Status " + status + " does not change LEAH entitlement");
-      } else {
-        console.warn("[STRIPE-WEBHOOK] Subscription has no workspace binding; LEAH entitlement was not changed");
-      }
+      // Pulse business plans are separate from LEAH. LEAH is bought on its own (see
+      // handleLeahStripeEvent and the PayPal subscription), so a plan change never touches it.
 
       console.log(`[STRIPE-WEBHOOK] Updated user ${user.id} to plan=${updateData.plan}, status=${status}, term=${commitmentMonths}m`);
     };

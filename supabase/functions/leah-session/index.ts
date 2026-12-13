@@ -3,6 +3,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createAdminClient } from "../_shared/admin-client.ts";
 import { randomSessionToken, sha256Hex } from "../_shared/leah-session.ts";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
+import { createPayPalSubscription, ensurePayPalPlan, paypalToken } from "../_shared/leah-paypal.ts";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SESSION_TTL_MS = 60 * 60 * 1000;
@@ -69,7 +70,7 @@ async function handleBilling(
 ): Promise<Response> {
   const { data: entitlement, error: entitlementError } = await admin
     .from("leah_workspace_entitlements")
-    .select("status, valid_until, billing_provider, billing_customer_ref")
+    .select("status, valid_until, billing_provider, billing_customer_ref, billing_subscription_ref")
     .eq("workspace_id", workspaceId)
     .maybeSingle();
   if (entitlementError) throw entitlementError;
@@ -77,16 +78,16 @@ async function handleBilling(
   if (action === "billing.plans") {
     const { data: plans, error } = await admin
       .from("leah_billing_plans")
-      .select("plan_key, name, description, concurrency_limit, included_monthly_tokens, storage_bytes_limit, included_monthly_deploys, ai_funding_mode")
+      .select("plan_key, name, description, concurrency_limit, included_monthly_tokens, storage_bytes_limit, included_monthly_deploys, ai_funding_mode, points_per_month, monthly_price_all, monthly_price_eur, monthly_price_usd")
       .eq("is_active", true)
-      .not("stripe_price_id", "is", null)
+      .not("monthly_price_eur", "is", null)
       .order("sort_order")
       .order("plan_key");
     if (error) throw error;
     return json(req, {
       plans: plans ?? [],
       entitlement: entitlement
-        ? { status: entitlement.status, valid_until: entitlement.valid_until, can_manage: Boolean(entitlement.billing_customer_ref) }
+        ? { status: entitlement.status, valid_until: entitlement.valid_until, can_manage: Boolean(entitlement.billing_customer_ref) || entitlement.billing_provider === "paypal" }
         : null,
     });
   }
@@ -100,11 +101,16 @@ async function handleBilling(
   if (billError) throw billError;
   if (!canBill) return json(req, { error: "Only a workspace owner or admin can manage LEAH billing" }, 403);
 
-  const stripeKey = Deno.env.get("STRIPE_SECRET_KEY");
-  if (!stripeKey) return json(req, { error: "stripe_unavailable" }, 503);
+  const stripeKey = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
   const origin = billingOrigin(req);
 
+  if (action === "billing.portal" && entitlement?.billing_provider === "paypal") {
+    // PayPal subscribers cancel or change their payment method in their own PayPal account.
+    return json(req, { url: "https://www.paypal.com/myaccount/autopay/" });
+  }
+
   if (action === "billing.portal") {
+    if (!stripeKey) return json(req, { error: "stripe_unavailable" }, 503);
     if (!entitlement?.billing_customer_ref || entitlement.billing_provider !== "stripe") {
       return json(req, { error: "No LEAH subscription to manage" }, 404);
     }
@@ -125,13 +131,51 @@ async function handleBilling(
       return json(req, { error: "LEAH is already active for this workspace" }, 409);
     }
 
+    const provider = body.provider === "stripe" ? "stripe" : "paypal";
     const { data: plan, error: planError } = await admin
       .from("leah_billing_plans")
-      .select("plan_key, stripe_price_id, is_active")
+      .select("plan_key, name, stripe_price_id, is_active, monthly_price_eur, paypal_plan_id, paypal_plan_price_eur")
       .eq("plan_key", planKey)
       .maybeSingle();
     if (planError) throw planError;
-    if (!plan || !plan.is_active || !plan.stripe_price_id) return json(req, { error: "This LEAH plan is not available" }, 404);
+    if (!plan || !plan.is_active) return json(req, { error: "This LEAH plan is not available" }, 404);
+
+    if (provider === "paypal") {
+      if (!plan.monthly_price_eur) return json(req, { error: "This LEAH plan is not available" }, 404);
+      let approveUrl: string;
+      try {
+        const token = await paypalToken();
+        const ensured = await ensurePayPalPlan(token, {
+          plan_key: plan.plan_key,
+          name: plan.name,
+          monthly_price_eur: Number(plan.monthly_price_eur),
+          paypal_plan_id: plan.paypal_plan_id,
+          paypal_plan_price_eur: plan.paypal_plan_price_eur === null ? null : Number(plan.paypal_plan_price_eur),
+        });
+        if (ensured.created) {
+          const { error: saveError } = await admin
+            .from("leah_billing_plans")
+            .update({ paypal_plan_id: ensured.planId, paypal_plan_price_eur: plan.monthly_price_eur, updated_at: new Date().toISOString() })
+            .eq("plan_key", plan.plan_key);
+          if (saveError) throw saveError;
+        }
+        approveUrl = await createPayPalSubscription(token, {
+          planId: ensured.planId,
+          workspaceId,
+          planKey: plan.plan_key,
+          email: user.email,
+          returnUrl: `${origin}/leah?billing=success`,
+          cancelUrl: `${origin}/leah?billing=cancelled`,
+        });
+      } catch (e) {
+        if (e instanceof Error && e.message === "paypal_unavailable") return json(req, { error: "paypal_unavailable" }, 503);
+        throw e;
+      }
+      return json(req, { url: approveUrl });
+    }
+
+    if (!stripeKey) return json(req, { error: "stripe_unavailable" }, 503);
+    if (!plan.stripe_price_id) return json(req, { error: "This LEAH plan is not available" }, 404);
 
     const metadata: Record<string, string> = {
       product: "leah",

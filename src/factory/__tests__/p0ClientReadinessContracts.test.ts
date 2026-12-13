@@ -34,20 +34,21 @@ describe("P0 client-readiness contracts", () => {
     expect(source).not.toMatch(/\n\s*packageEndsAt\.setDate\(packageEndsAt\.getDate\(\) \+ trialDays\);/);
   });
 
-  it("connects completed billing to the LEAH lifecycle", () => {
+  it("keeps Pulse business plans separate from the LEAH lifecycle", () => {
     const stripe = read("supabase/functions/stripe-webhook/index.ts");
     const paypal = read("supabase/functions/capture-paypal-order/index.ts");
-    expect(stripe).toContain('supabase.rpc("leah_apply_billing_entitlement_event"');
-    expect(stripe).toContain("providerEventId");
-    expect(stripe).toContain("const lifecycleAction");
-    expect(stripe).toContain("does not change LEAH entitlement");
-    expect(stripe).toContain('status: "failed"');
+    // Paying for a Pulse plan must not grant LEAH; LEAH has its own checkout and webhooks.
+    expect(paypal).not.toContain("leah_apply_billing_entitlement_event");
+    expect(stripe).toContain("handleLeahStripeEvent");
+    const handleSubscription = stripe.slice(stripe.indexOf("const handleSubscription"), stripe.indexOf("const createCommission"));
+    expect(handleSubscription).not.toContain("leah_apply_billing_entitlement_event");
     expect(paypal).toContain('payment_status: "paid"');
-    expect(paypal).toContain('supabase.rpc("leah_apply_billing_entitlement_event"');
     const paypalWebhook = read("supabase/functions/paypal-webhook/index.ts");
+    const refund = paypalWebhook.slice(paypalWebhook.indexOf("async function handlePayPalRefund"), paypalWebhook.indexOf("async function handlePayPalFailedPayment"));
+    expect(refund).not.toContain("leah_apply_billing_entitlement_event");
+    expect(paypalWebhook).toContain("handleLeahPayPalEvent");
     expect(paypalWebhook).toContain("PAYMENT.CAPTURE.REFUNDED");
     expect(paypalWebhook).toContain("PAYMENT.CAPTURE.REVERSED");
-    expect(paypalWebhook).toContain('_action: "refund"');
     expect(paypalWebhook).toContain("PAYMENT.CAPTURE.DENIED");
     expect(paypalWebhook).toContain("CHECKOUT.PAYMENT-APPROVAL.REVERSED");
     expect(paypalWebhook).toContain("CHECKOUT.ORDER.DECLINED");

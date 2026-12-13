@@ -14,6 +14,10 @@ type Plan = {
   storage_bytes_limit: number;
   included_monthly_deploys: number;
   ai_funding_mode: "byok" | "managed" | "hybrid";
+  points_per_month: number;
+  monthly_price_all: number | null;
+  monthly_price_eur: number | null;
+  monthly_price_usd: number | null;
 };
 type Entitlement = { status: string; valid_until: string | null; can_manage: boolean } | null;
 
@@ -42,6 +46,7 @@ export function LeahBillingCard({ workspaceId, reason }: { workspaceId: string; 
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [entitlement, setEntitlement] = useState<Entitlement>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const waitingForPayPal = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("billing") === "success";
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.functions.invoke<{ plans: Plan[]; entitlement: Entitlement }>("leah-session", {
@@ -57,6 +62,25 @@ export function LeahBillingCard({ workspaceId, reason }: { workspaceId: string; 
   }, [workspaceId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // After PayPal returns the customer, the subscription is confirmed by a webhook a few seconds later.
+  useEffect(() => {
+    if (!waitingForPayPal) return;
+    let tries = 0;
+    const timer = window.setInterval(async () => {
+      tries += 1;
+      const { data } = await supabase.functions.invoke<{ entitlement: Entitlement }>("leah-session", {
+        body: { workspace_id: workspaceId, action: "billing.plans" },
+      });
+      if (data?.entitlement?.status === "active" || data?.entitlement?.status === "trial") {
+        window.clearInterval(timer);
+        window.location.replace("/leah");
+      } else if (tries >= 20) {
+        window.clearInterval(timer);
+      }
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [waitingForPayPal, workspaceId]);
 
   const go = async (action: "billing.checkout" | "billing.portal", planKey?: string) => {
     setBusy(planKey ?? action);
@@ -79,19 +103,32 @@ export function LeahBillingCard({ workspaceId, reason }: { workspaceId: string; 
         <CardTitle>LEAH nuk është aktive për këtë biznes</CardTitle>
         <CardDescription>
           {reason?.includes("expired") ? "Abonimi i LEAH ka mbaruar. " : ""}
-          LEAH blihet veçmas nga paketat e Pulse AI. Zgjidh një paketë dhe paguaj me kartë.
+          LEAH blihet veçmas nga paketat e Pulse AI. Zgjidh një paketë dhe paguaj me PayPal.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {waitingForPayPal && (
+          <p className="flex items-center gap-2 text-sm">
+            <Loader2 className="h-4 w-4 animate-spin" /> Po presim konfirmimin e pagesës nga PayPal. Kjo zgjat disa sekonda.
+          </p>
+        )}
         {plans === null && <Loader2 className="h-4 w-4 animate-spin" />}
         {plans?.length === 0 && <p className="text-sm text-muted-foreground">LEAH nuk është ende në shitje. Na kontakto për akses.</p>}
         {plans?.map((plan) => (
           <div key={plan.plan_key} className="flex flex-col gap-2 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <div className="font-medium">{plan.name}</div>
+              {plan.monthly_price_all !== null && (
+                <div className="text-sm">
+                  <span className="font-semibold">{plan.monthly_price_all.toLocaleString("sq-AL")} lekë/muaj</span>
+                  {plan.monthly_price_eur !== null && (
+                    <span className="text-muted-foreground"> · faturohet {plan.monthly_price_eur.toFixed(2)} € në muaj përmes PayPal</span>
+                  )}
+                </div>
+              )}
               {plan.description && <p className="text-sm text-muted-foreground">{plan.description}</p>}
               <p className="text-xs text-muted-foreground">
-                {plan.concurrency_limit} punë njëkohësisht
+                {plan.points_per_month > 0 ? `${plan.points_per_month.toLocaleString()} pikë në muaj · ` : ""}{plan.concurrency_limit} punë njëkohësisht
                 {plan.included_monthly_tokens > 0 ? ` · ${plan.included_monthly_tokens.toLocaleString()} tokena në muaj` : ""}
                 {plan.storage_bytes_limit > 0 ? ` · ${formatBytes(plan.storage_bytes_limit)} ruajtje` : ""}
                 {plan.included_monthly_deploys > 0 ? ` · ${plan.included_monthly_deploys} deploy në muaj` : ""}
@@ -99,7 +136,7 @@ export function LeahBillingCard({ workspaceId, reason }: { workspaceId: string; 
               </p>
             </div>
             <Button disabled={busy !== null} onClick={() => void go("billing.checkout", plan.plan_key)}>
-              {busy === plan.plan_key ? <Loader2 className="h-4 w-4 animate-spin" /> : "Bli"}
+              {busy === plan.plan_key ? <Loader2 className="h-4 w-4 animate-spin" /> : "Paguaj me PayPal"}
             </Button>
           </div>
         ))}
@@ -109,6 +146,7 @@ export function LeahBillingCard({ workspaceId, reason }: { workspaceId: string; 
           </Button>
         )}
         <p className="text-xs text-muted-foreground">
+          Çmimi bazë është në lekë; PayPal e faturon shumën e treguar në euro, me kursin e paketave të Pulse AI. Nuk ka tarifa të tjera nga ne.
           Nëse lidh AI ose plugin të palës së tretë, e paguan vetë te ofruesi; nuk ngarkohet te Pulse AI.
         </p>
       </CardContent>
