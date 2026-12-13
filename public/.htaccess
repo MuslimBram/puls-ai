@@ -7,6 +7,9 @@ DirectoryIndex index.html
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /
+  # Canonical host: www.pulse-bos.com -> pulse-bos.com (keeps path and query)
+  RewriteCond %{HTTP_HOST} ^www\.pulse-bos\.com$ [NC]
+  RewriteRule ^ https://pulse-bos.com%{REQUEST_URI} [R=301,L]
   RewriteRule ^index\.html$ - [L]
   # Static services page: /sherbimet and /sherbimet/ serve sherbimet.html
   RewriteRule ^sherbimet/?$ /sherbimet.html [L]
