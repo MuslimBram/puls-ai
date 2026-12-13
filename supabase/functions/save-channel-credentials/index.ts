@@ -407,7 +407,14 @@ Deno.serve(async (req) => {
       const { data: existing } = await sb.from("channels")
         .select("id").eq("workspace_id", workspaceId).eq("channel_type", channelType).limit(1).maybeSingle();
       const isNewChannel = !existing?.id;
-      const businessId = body.business_id ? String(body.business_id).trim() : null;
+      let businessId = body.business_id ? String(body.business_id).trim() : null;
+      // The telephony form does not send business_id. For a new channel, bind to the
+      // workspace's only business; with several businesses the caller must choose one.
+      if (!businessId && isNewChannel) {
+        const { data: ownBusinesses } = await sb.from("business_profiles")
+          .select("id").eq("workspace_id", workspaceId).limit(2);
+        if (ownBusinesses?.length === 1) businessId = ownBusinesses[0].id as string;
+      }
       const businessValidation = await validateBusinessBinding(sb, businessId, workspaceId, isNewChannel);
       if (!businessValidation.valid) return json(req, { error: businessValidation.error }, 400);
 
