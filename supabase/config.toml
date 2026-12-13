@@ -5,6 +5,13 @@ project_id = "wlvlgghqwwhhqaqqopml"
   # or X-Cron-Secret for the AI Scanner tick from pg_cron).
   [functions.generate-ai-suggestions]
     verify_jwt = false
+  # Commission crons (pg_cron → x-cron-secret). The functions authenticate
+  # themselves with requireCronAuth (fail-closed without CRON_SECRET); a
+  # gateway JWT check would reject the cron call before it reaches them.
+  [functions.generate-commissions]
+    verify_jwt = false
+  [functions.approve-commissions]
+    verify_jwt = false
   [functions.visitor-locale]
     verify_jwt = false
   [functions.job-worker]
