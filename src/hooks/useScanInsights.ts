@@ -61,7 +61,12 @@ export const useScanInsights = (sourceId?: string, scanId?: string) => {
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
+  // The same fact often appears several times (one per page); show it once.
+  const seen = new Set<string>();
   const grouped = (query.data || []).reduce<Record<string, ScanInsight[]>>((acc, i) => {
+    const key = `${i.insight_type}|${(i.title ?? "").trim().toLowerCase()}|${(i.description ?? "").trim().toLowerCase().replace(/\s+/g, " ")}`;
+    if (seen.has(key)) return acc;
+    seen.add(key);
     if (!acc[i.insight_type]) acc[i.insight_type] = [];
     acc[i.insight_type].push(i);
     return acc;
