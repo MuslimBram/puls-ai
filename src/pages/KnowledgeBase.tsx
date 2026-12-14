@@ -94,7 +94,7 @@ const KnowledgeBase = () => {
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     // Several files, or a whole folder: only the supported text types are sent.
-    const files = Array.from(e.target.files ?? []).filter((f) => /\.(txt|md|csv|json)$/i.test(f.name) && f.size <= 20 * 1024 * 1024);
+    const files = Array.from(e.target.files ?? []).filter((f) => /\.(txt|md|csv|json|pdf|docx|png|jpe?g|webp|mp4|mov|webm)$/i.test(f.name) && f.size <= 20 * 1024 * 1024);
     e.target.value = "";
     for (const file of files) {
       try { await uploadDocument.mutateAsync(file); } catch { /* the hook already shows the error */ }
@@ -327,7 +327,7 @@ const KnowledgeBase = () => {
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".txt,.md,.csv,.json"
+                    accept=".txt,.md,.csv,.json,.pdf,.docx,.png,.jpg,.jpeg,.webp,.mp4,.mov,.webm"
                     multiple
                     className="hidden"
                     onChange={handleFileUpload}
@@ -345,7 +345,7 @@ const KnowledgeBase = () => {
                   >
                     <Upload className="h-8 w-8 text-muted-foreground mb-2" />
                     <p className="text-sm font-medium text-foreground">{tr("Click to upload")}</p>
-                    <p className="text-xs text-muted-foreground mt-1">TXT, MD, CSV, JSON (max 20MB)</p>
+                    <p className="text-xs text-muted-foreground mt-1">TXT, MD, CSV, JSON, PDF, DOCX, PNG, JPG, WEBP, MP4 (max 20MB)</p>
                   </div>
                   <Button type="button" variant="outline" size="sm" onClick={() => folderInputRef.current?.click()}>
                     <FolderUp className="h-4 w-4 mr-2" /> {tr("Upload a folder")}
