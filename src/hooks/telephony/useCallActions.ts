@@ -9,6 +9,7 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { toast } from "@/components/ui/sonner";
 import { useCallInboxIntegration } from "../useCallInboxIntegration";
 import { getTwilioConnection, setTwilioConnection } from "./useTwilioDevice";
+import { isE164, normalizePhoneNumber, PHONE_FORMAT_HINT } from "@/lib/phoneNumber";
 import type { ActiveCall, AgentTelephonyState, TelephonyStatus } from "./types";
 
 async function callTelephonyApi(workspaceId: string, action: string, extra: Record<string, unknown> = {}) {
@@ -27,6 +28,7 @@ export function useCallActions(
   deviceReady: boolean,
   twilioDevice: any,
   setIsMuted: (fn: (prev: boolean) => boolean) => void,
+  lineId: string | null = null,
 ) {
   const { user } = useAuth();
   const { workspace } = useWorkspace();
@@ -51,13 +53,17 @@ export function useCallActions(
   });
 
   const initiateCall = useMutation({
-    mutationFn: async (params: { number: string; contactName?: string; dealId?: string }) => {
+    mutationFn: async (params: { number: string; contactName?: string; dealId?: string; channelId?: string }) => {
       if (hasRealProvider) {
+        // Providers (Telnyx, Twilio, ...) only accept E.164, so 069... and 00355... become +355...
+        const number = normalizePhoneNumber(params.number);
+        if (!isE164(number)) throw new Error(PHONE_FORMAT_HINT);
         const result = await callTelephonyApi(workspace!.id, "make_call", {
-          number: params.number, contact_name: params.contactName, deal_id: params.dealId,
+          number, contact_name: params.contactName, deal_id: params.dealId,
+          channel_id: params.channelId ?? lineId ?? undefined,
         });
         if (deviceReady && twilioDevice) {
-          try { setTwilioConnection(twilioDevice.connect({ To: params.number })); } catch (e) {
+          try { setTwilioConnection(twilioDevice.connect({ To: number })); } catch (e) {
             console.warn("Browser audio connect failed:", e);
           }
         }

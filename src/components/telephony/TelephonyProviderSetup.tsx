@@ -235,7 +235,7 @@ export const TelephonyProviderSetup = () => {
       setShowForm(false);
       queryClient.invalidateQueries({ queryKey: ["channels"] });
       queryClient.invalidateQueries({ queryKey: ["connected-channels"] });
-      queryClient.invalidateQueries({ queryKey: ["voip-config"] });
+      queryClient.invalidateQueries({ queryKey: ["voip-lines"] });
       toast.success(`${selectedProvider?.label ?? "Provider"} credentials saved and verified securely`);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to save configuration";

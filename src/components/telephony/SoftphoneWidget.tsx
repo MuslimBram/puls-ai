@@ -41,6 +41,7 @@ export const SoftphoneWidget = () => {
     agentState, myCall, callTimer, formatTimer,
     setAgentStatus, initiateCall, answerCall, toggleHold, endCall, transferCall,
     activeCalls, hasRealProvider, hasWebRtcCredentials, deviceReady, isMuted, toggleMute,
+    voipLines, activeLineId, selectLine,
   } = useTelephony();
 
   const [dialNumber, setDialNumber] = useState("");
@@ -230,10 +231,27 @@ export const SoftphoneWidget = () => {
         {/* Dial pad (show when no active call) */}
         {!myCall && (
           <div className="p-3 space-y-2">
+            {voipLines.length > 1 && (
+              <select
+                aria-label="Calling line"
+                value={activeLineId ?? ""}
+                onChange={(e) => selectLine(e.target.value)}
+                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+              >
+                {voipLines.map((line) => {
+                  const phone = (line.settings as Record<string, string> | null)?.phone_number;
+                  return (
+                    <option key={line.id} value={line.id}>
+                      {line.channel_name || "Line"}{phone ? ` · ${phone}` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            )}
             <Input
               value={dialNumber}
               onChange={(e) => setDialNumber(e.target.value)}
-              placeholder="Enter number..."
+              placeholder="+355 69 123 4567"
               className="h-8 text-center text-sm font-mono"
             />
             <div className="grid grid-cols-3 gap-1">
