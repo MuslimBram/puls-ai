@@ -126,6 +126,15 @@ export function LeahScrollUpButton({ anchorRef }: { anchorRef: React.RefObject<H
   </button>;
 }
 
+/** Shown while LEAH works. It does not count seconds: tokens are known only when the answer is complete. */
+export function LeahWorkingIndicator({ label }: { label: string }) {
+  return <div className="flex items-center gap-2 text-sm" role="status" aria-live="polite">
+    <span className="flex h-7 items-center gap-1.5 rounded-full px-3 font-medium text-white shadow" style={{ background: LEAH_GRADIENT }}>
+      <Timer className="h-3.5 w-3.5 animate-pulse" />{label}
+    </span>
+  </div>;
+}
+
 /** Seconds since LEAH started this answer, counted while it works. */
 export function LeahGenerationTimer({ startedAt }: { startedAt: number }) {
   const [now, setNow] = useState(Date.now());

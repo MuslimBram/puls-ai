@@ -1,0 +1,32 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { UI_SQ } from "@/lib/uiSq";
+import { monthFromSummary } from "@/lib/leahTokens";
+
+const FILES = [
+  "src/components/leah/LeahSidebar.tsx",
+  "src/components/leah/LeahWorkPanel.tsx",
+  "src/components/leah/LeahTokensPopup.tsx",
+];
+
+describe("LEAH side panels speak both languages", () => {
+  it("has an Albanian entry for every English label the new panels show", () => {
+    const missing: string[] = [];
+    for (const file of FILES) {
+      const source = readFileSync(file, "utf8");
+      for (const m of source.matchAll(/tr\("([^"]+)"\)/g)) if (!UI_SQ[m[1]]) missing.push(`${file}: ${m[1]}`);
+      for (const m of source.matchAll(/label: "([^"]+)"/g)) if (!UI_SQ[m[1]]) missing.push(`${file}: ${m[1]}`);
+    }
+    expect(missing).toEqual([]);
+  });
+});
+
+describe("monthly token figures", () => {
+  it("adds managed and own-key tokens and keeps the allowance", () => {
+    expect(monthFromSummary({ managed_tokens: 1200, byok_tokens: 300, included_monthly_tokens: 5000 })).toEqual({ used: 1500, included: 5000 });
+  });
+  it("returns null without a summary and no allowance when the plan has none", () => {
+    expect(monthFromSummary(null)).toBeNull();
+    expect(monthFromSummary({ managed_tokens: 10 })).toEqual({ used: 10, included: null });
+  });
+});

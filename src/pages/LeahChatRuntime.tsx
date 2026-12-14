@@ -12,21 +12,27 @@ import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { type LeahThread } from "@/components/leah/LeahThreadList";
 import { toast } from "@/components/ui/sonner";
-import { LeahChatNavigator, LeahGenerationTimer, LeahScrollUpButton, formatDuration, leahMessageId } from "@/components/leah/LeahChatNavigator";
+import { LeahChatNavigator, LeahWorkingIndicator, LeahScrollUpButton, formatDuration, leahMessageId } from "@/components/leah/LeahChatNavigator";
 import { LeahBillingCard } from "@/components/leah/LeahBillingCard";
 import { LeahWorkPanel, type LeahOutputKind } from "@/components/leah/LeahWorkPanel";
 import { LeahSidebar } from "@/components/leah/LeahSidebar";
+import { LeahTokensPopup } from "@/components/leah/LeahTokensPopup";
 import { WorkPanelPortal } from "@/components/WorkPanelPortal";
 import { setWorkPanelOpen, useRegisterWorkPanel } from "@/lib/layoutPanels";
 
 type MediaKind = "image" | "video" | "voice";
 type MediaJob = { id: string; kind: MediaKind; status: string; output_path: string | null; error: string | null; prompt?: string; created_at?: string };
 type ToolCallSummary = { connector: string; tool: string; access: "read" | "write"; status: string };
-type Message = { role: "user" | "assistant"; content: string; media?: MediaJob; at?: string; tools?: ToolCallSummary[]; ms?: number };
+type Message = { role: "user" | "assistant"; content: string; media?: MediaJob; at?: string; tools?: ToolCallSummary[]; ms?: number; tokens?: { input: number; output: number; total: number } };
 type PendingAction = { id: string; connector_name: string; tool_name: string; tool_title: string | null; description: string; arguments: Record<string, unknown>; expires_at: string };
-type ChatReply = { text?: string; error?: string; thread_id?: string; provider?: string; pending_action?: PendingAction; tool_calls?: ToolCallSummary[]; connector_errors?: Array<{ connector: string; code: string }>; switched_from?: Array<{ provider: string; reason: "no_credit" | "invalid_key" | "forbidden" }> };
+type ChatReply = { usage?: { inputTokens: number | null; outputTokens: number | null; totalTokens: number | null }; text?: string; error?: string; thread_id?: string; provider?: string; pending_action?: PendingAction; tool_calls?: ToolCallSummary[]; connector_errors?: Array<{ connector: string; code: string }>; switched_from?: Array<{ provider: string; reason: "no_credit" | "invalid_key" | "forbidden" }> };
 const PROVIDER_NAMES: Record<string, string> = { anthropic: "Anthropic Claude", openai: "OpenAI", gemini: "Google Gemini", deepseek: "DeepSeek", mistral: "Mistral", groq: "Groq", xai: "xAI Grok", kimi: "Kimi", zai: "Z.ai GLM", openrouter: "OpenRouter", cerebras: "Cerebras", fireworks: "Fireworks" };
 type Mode = "text" | MediaKind;
+
+function tokensOf(usage: ChatReply["usage"]): Message["tokens"] {
+  if (!usage || usage.totalTokens == null) return undefined;
+  return { input: usage.inputTokens ?? 0, output: usage.outputTokens ?? 0, total: usage.totalTokens };
+}
 
 function MediaResult({ job }: { job: MediaJob }) {
   const tr = useTr();
@@ -85,6 +91,7 @@ export default function LeahChatRuntime() {
   genStartRef.current = genStartedAt;
   const elapsed = () => (genStartRef.current ? Date.now() - genStartRef.current : undefined);
   const chatRef = useRef<HTMLDivElement>(null);
+  const tokenTotals = messages.reduce((sum, m) => m.tokens ? { input: sum.input + m.tokens.input, output: sum.output + m.tokens.output, total: sum.total + m.tokens.total } : sum, { input: 0, output: 0, total: 0 });
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [initializing, setInitializing] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -309,6 +316,18 @@ ${p.text}`).join("\n\n---\n\n");
     window.setTimeout(() => textareaRef.current?.focus(), 0);
   };
 
+  // A finished answer is shown from its first line, not from its end.
+  const wasLoading = useRef(false);
+  useEffect(() => {
+    if (loading) { wasLoading.current = true; return; }
+    if (!wasLoading.current) return;
+    wasLoading.current = false;
+    const last = messages.length - 1;
+    if (last >= 0 && messages[last].role === "assistant") {
+      window.setTimeout(() => document.getElementById(leahMessageId(last))?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    }
+  }, [loading, messages]);
+
   // The work panel opens by itself once, after the visitor has actually worked (a request finished).
   const didWork = useRef(false);
   const autoOpened = useRef(false);
@@ -408,12 +427,12 @@ ${p.text}`).join("\n\n---\n\n");
     }
     if (data?.thread_id) setThreadId(data.thread_id);
     if (data?.pending_action) {
-      if (data.text?.trim()) setMessages((current) => [...current, { role: "assistant", content: data.text as string, tools: data.tool_calls, ms: elapsed() }]);
+      if (data.text?.trim()) setMessages((current) => [...current, { role: "assistant", content: data.text as string, tools: data.tool_calls, ms: elapsed(), tokens: tokensOf(data.usage) }]);
       setPending(data.pending_action);
       return;
     }
     if (!data?.text) throw new Error(data?.error || "LEAH returned no result");
-    setMessages((current) => [...current, { role: "assistant", content: data.text as string, tools: data.tool_calls, ms: elapsed() }]);
+    setMessages((current) => [...current, { role: "assistant", content: data.text as string, tools: data.tool_calls, ms: elapsed(), tokens: tokensOf(data.usage) }]);
     if (workspace?.id) await loadThreads(workspace.id);
   };
 
@@ -496,7 +515,7 @@ ${p.text}`).join("\n\n---\n\n");
       </Card>}
       {!initializing && !isAdmin && <Card><CardHeader><CardTitle className="flex items-center gap-2"><Lock className="h-5 w-5" />LEAH është e mbyllur</CardTitle></CardHeader><CardContent className="text-sm text-muted-foreground">Për përdoruesit normalë LEAH do të hapet vetëm me plan aktiv me pagesë. Rregullat dhe çmimi do të vendosen më vonë. Adminët dhe Owner-i kanë akses pa pagesë.</CardContent></Card>}
       {isAdmin && <LeahScrollUpButton anchorRef={chatRef} />}
-      {isAdmin && <Card ref={chatRef} className="flex min-h-[60vh] flex-col"><CardHeader className="border-b"><CardTitle className="flex items-center gap-2"><Bot className="h-5 w-5" />LEAH Chat</CardTitle><p className="text-xs text-muted-foreground">Ti shkruan kërkesën. Orchestrator-i i Pulse AI zgjedh provider-in dhe modelin në prapaskenë.</p></CardHeader><CardContent className="flex flex-1 flex-col gap-4 p-4"><div className="relative flex-1 space-y-4 rounded-lg border bg-muted/20 p-4 md:pr-10"><LeahChatNavigator anchorRef={chatRef} items={messages.flatMap((m, i) => m.role === "user" && m.content.trim() ? [{ index: i, text: m.content.replace(/\s+/g, " ").slice(0, 120) }] : [])} />{messages.length === 0 && <div className="flex h-full min-h-40 items-center justify-center text-center text-sm text-muted-foreground">Shkruaj çfarë dëshiron të gjenerojë LEAH.</div>}{messages.map((message, index) => <div key={`${message.role}-${index}`} id={leahMessageId(index)} className={`flex scroll-mt-4 ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm ${message.role === "user" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>{message.media ? <MediaResult job={message.media} /> : message.content}{message.tools && message.tools.length > 0 && <div className="mt-2 border-t pt-2 text-[11px] text-muted-foreground">{message.tools.map((t, i) => <div key={i} className="flex items-center gap-1"><Plug className="h-3 w-3" />{t.connector} · {t.tool} · {t.status === "succeeded" ? "u krye" : t.status === "rejected" ? "u refuzua" : "dështoi"}</div>)}</div>}{message.role === "assistant" && message.ms !== undefined && <div className="mt-2 text-[10px] text-muted-foreground">u gjenerua për {formatDuration(message.ms)}</div>}</div></div>)}{pending && <div className="rounded-xl border border-amber-600/50 bg-amber-500/10 p-4 text-sm">
+      {isAdmin && <Card ref={chatRef} className="flex min-h-[60vh] flex-col"><CardHeader className="border-b"><CardTitle className="flex items-center gap-2"><Bot className="h-5 w-5" />LEAH Chat</CardTitle><p className="text-xs text-muted-foreground">Ti shkruan kërkesën. Orchestrator-i i Pulse AI zgjedh provider-in dhe modelin në prapaskenë.</p></CardHeader><CardContent className="flex flex-1 flex-col gap-4 p-4"><div className="relative flex-1 space-y-4 rounded-lg border bg-muted/20 p-4 md:pr-10"><LeahChatNavigator anchorRef={chatRef} items={messages.flatMap((m, i) => m.role === "user" && m.content.trim() ? [{ index: i, text: m.content.replace(/\s+/g, " ").slice(0, 120) }] : [])} />{messages.length === 0 && <div className="flex h-full min-h-40 items-center justify-center text-center text-sm text-muted-foreground">Shkruaj çfarë dëshiron të gjenerojë LEAH.</div>}{messages.map((message, index) => <div key={`${message.role}-${index}`} id={leahMessageId(index)} className={`flex scroll-mt-4 ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm ${message.role === "user" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>{message.media ? <MediaResult job={message.media} /> : message.content}{message.tools && message.tools.length > 0 && <div className="mt-2 border-t pt-2 text-[11px] text-muted-foreground">{message.tools.map((t, i) => <div key={i} className="flex items-center gap-1"><Plug className="h-3 w-3" />{t.connector} · {t.tool} · {t.status === "succeeded" ? "u krye" : t.status === "rejected" ? "u refuzua" : "dështoi"}</div>)}</div>}{message.role === "assistant" && message.tokens && <div className="mt-2 text-[10px] text-muted-foreground">{message.tokens.total.toLocaleString()} {tr("tokens")}</div>}</div></div>)}{pending && <div className="rounded-xl border border-amber-600/50 bg-amber-500/10 p-4 text-sm">
                 <p className="flex items-center gap-2 font-medium"><ShieldAlert className="h-4 w-4 text-amber-500" />LEAH kërkon leje për një veprim</p>
                 <p className="mt-1 text-xs text-muted-foreground">Ky veprim mund të ndryshojë ose fshijë të dhëna te shtesa „{pending.connector_name}”. Nuk kryhet pa miratimin tënd.</p>
                 <p className="mt-2 text-xs"><span className="font-medium">Veprimi:</span> {pending.tool_title || pending.tool_name}</p>
@@ -506,7 +525,7 @@ ${p.text}`).join("\n\n---\n\n");
                   <Button size="sm" onClick={() => void decide("approve")} disabled={loading}><Check className="mr-1 h-4 w-4" />Miratoje</Button>
                   <Button size="sm" variant="outline" onClick={() => void decide("reject")} disabled={loading}><X className="mr-1 h-4 w-4" />Refuzoje</Button>
                 </div>
-              </div>}{loading && genStartedAt && <LeahGenerationTimer startedAt={genStartedAt} />}</div><form onSubmit={send} className="rounded-xl border bg-card p-2 shadow-sm">
+              </div>}{loading && <LeahWorkingIndicator label={tr("LEAH is working…")} />}</div><form onSubmit={send} className="rounded-xl border bg-card p-2 shadow-sm">
               <div className="relative flex items-center gap-2 border-b px-1 pb-2">
                 <button type="button" onClick={() => { setModelMenuOpen((open) => !open); setToolMenuOpen(false); setEmojiMenuOpen(false); }} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-muted" aria-expanded={modelMenuOpen}>
                   <Sparkles className="h-4 w-4 shrink-0 text-primary" />
@@ -548,6 +567,7 @@ ${p.text}`).join("\n\n---\n\n");
               </div>
               <div className="flex flex-wrap items-center gap-1 px-1 pt-2" role="radiogroup" aria-label={tr("What LEAH creates")}>
                 {modes.map(({ id, label, icon: Icon }) => <button key={id} type="button" role="radio" aria-checked={mode === id} onClick={() => setMode(id)} className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${mode === id ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted"}`}><Icon className="h-3.5 w-3.5" />{label}</button>)}
+                <LeahTokensPopup totals={tokenTotals} sessionToken={session} />
               </div>
               <Textarea ref={textareaRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleComposerKeyDown} placeholder={placeholder} className="min-h-20 resize-none border-0 px-2 py-3 shadow-none focus-visible:ring-0" disabled={loading || initializing || !session}/>
               <div className="flex items-center gap-1 border-t px-1 pt-2">

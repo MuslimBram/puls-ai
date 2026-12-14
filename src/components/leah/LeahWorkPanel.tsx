@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { FileText, FileUp, Globe, LibraryBig, Loader2, Plug, Plus, Presentation, Sheet, LayoutTemplate, AppWindow } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useTr } from "@/lib/uiSq";
 import { LeahAnnotator } from "@/components/leah/LeahAnnotator";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -20,11 +21,11 @@ type Props = {
 };
 
 const OUTPUTS: { kind: LeahOutputKind; label: string; icon: typeof FileText }[] = [
-  { kind: "page", label: "Krijo faqe", icon: LayoutTemplate },
-  { kind: "document", label: "Krijo dokument", icon: FileText },
-  { kind: "presentation", label: "Krijo prezantim", icon: Presentation },
-  { kind: "spreadsheet", label: "Krijo tabelë", icon: Sheet },
-  { kind: "site", label: "Krijo sajt", icon: AppWindow },
+  { kind: "page", label: "Create page", icon: LayoutTemplate },
+  { kind: "document", label: "Create document", icon: FileText },
+  { kind: "presentation", label: "Create presentation", icon: Presentation },
+  { kind: "spreadsheet", label: "Create spreadsheet", icon: Sheet },
+  { kind: "site", label: "Create site", icon: AppWindow },
 ];
 
 const sectionTitle = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
@@ -32,6 +33,7 @@ const menuButton = "flex h-7 w-7 items-center justify-center rounded-md text-mut
 
 /** The right-hand area of LEAH: results (create + the latest ones) and sources. */
 export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, onCreate, onPickFiles }: Props) {
+  const tr = useTr();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -51,20 +53,20 @@ export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, o
     <div className="flex h-full flex-col gap-5 overflow-y-auto p-4">
       <section className="space-y-2">
         <div className="flex items-center justify-between">
-          <h2 className={sectionTitle}>Rezultate</h2>
+          <h2 className={sectionTitle}>{tr("Results")}</h2>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" className={menuButton} aria-label="Krijo një rezultat"><Plus className="h-4 w-4" /></button>
+              <button type="button" className={menuButton} aria-label={tr("Create a result")}><Plus className="h-4 w-4" /></button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
               {OUTPUTS.map(({ kind, label, icon: Icon }) => (
-                <DropdownMenuItem key={kind} onClick={() => onCreate(kind)}><Icon className="mr-2 h-4 w-4" />{label}</DropdownMenuItem>
+                <DropdownMenuItem key={kind} onClick={() => onCreate(kind)}><Icon className="mr-2 h-4 w-4" />{tr(label)}</DropdownMenuItem>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
         {images.length > 1 && (
-          <div className="flex gap-2 overflow-x-auto pb-1" role="listbox" aria-label="Imazhet e gjeneruara">
+          <div className="flex gap-2 overflow-x-auto pb-1" role="listbox" aria-label={tr("Generated images")}>
             {images.map((image) => (
               <button key={image.id} type="button" role="option" aria-selected={image.id === selected?.id} onClick={() => setSelectedId(image.id)} className={`shrink-0 rounded-md border px-2 py-1 text-xs ${image.id === selected?.id ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted"}`}>
                 {image.label}
@@ -74,10 +76,10 @@ export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, o
         )}
         {selected
           ? url ? <LeahAnnotator src={url} onAttach={onAttach} /> : <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-          : <p className="text-sm text-muted-foreground">Krijo një rezultat me + ose kërkoji LEAH një imazh. Imazhet shfaqen këtu që t’i shënosh.</p>}
+          : <p className="text-sm text-muted-foreground">{tr("Create a result with + or ask LEAH for an image. Images appear here so you can mark them up.")}</p>}
         {latestText && (
           <div>
-            <h3 className="mb-1 mt-2 text-xs font-medium text-muted-foreground">Përgjigjja e fundit</h3>
+            <h3 className="mb-1 mt-2 text-xs font-medium text-muted-foreground">{tr("Latest answer")}</h3>
             <div className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg border bg-muted/20 p-3 text-sm">{latestText}</div>
           </div>
         )}
@@ -85,15 +87,15 @@ export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, o
 
       <section className="space-y-2">
         <div className="flex items-center justify-between">
-          <h2 className={sectionTitle}>Burime</h2>
+          <h2 className={sectionTitle}>{tr("Sources")}</h2>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" className={menuButton} aria-label="Shto një burim"><Plus className="h-4 w-4" /></button>
+              <button type="button" className={menuButton} aria-label={tr("Add a source")}><Plus className="h-4 w-4" /></button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuItem asChild><Link to="/leah/plugins"><Plug className="mr-2 h-4 w-4" />Lidh shtesa</Link></DropdownMenuItem>
-              <DropdownMenuItem onClick={() => fileInput.current?.click()}><FileUp className="mr-2 h-4 w-4" />Shto foto dhe skedarë</DropdownMenuItem>
-              <DropdownMenuItem asChild><Link to="/knowledge-base"><LibraryBig className="mr-2 h-4 w-4" />Shto nga biblioteka</Link></DropdownMenuItem>
+              <DropdownMenuItem asChild><Link to="/leah/plugins"><Plug className="mr-2 h-4 w-4" />{tr("Connect plugins")}</Link></DropdownMenuItem>
+              <DropdownMenuItem onClick={() => fileInput.current?.click()}><FileUp className="mr-2 h-4 w-4" />{tr("Add photos and files")}</DropdownMenuItem>
+              <DropdownMenuItem asChild><Link to="/knowledge-base"><LibraryBig className="mr-2 h-4 w-4" />{tr("Add from library")}</Link></DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <input
@@ -105,9 +107,9 @@ export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, o
             onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; void onPickFiles(files); }}
           />
         </div>
-        <Link to="/sources?type=website" className="flex items-center gap-2 rounded-md px-1 py-1.5 text-sm hover:bg-muted"><Globe className="h-4 w-4 text-muted-foreground" />Kërkim në web</Link>
+        <Link to="/sources?type=website" className="flex items-center gap-2 rounded-md px-1 py-1.5 text-sm hover:bg-muted"><Globe className="h-4 w-4 text-muted-foreground" />{tr("Web search")}</Link>
         {attachmentNames.length > 0 && (
-          <ul className="space-y-1 text-xs text-muted-foreground" aria-label="Skedarët gati për kërkesën tjetër">
+          <ul className="space-y-1 text-xs text-muted-foreground" aria-label={tr("Files ready for the next request")}>
             {attachmentNames.map((name, i) => <li key={`${name}-${i}`} className="truncate rounded border px-2 py-1">{name}</li>)}
           </ul>
         )}

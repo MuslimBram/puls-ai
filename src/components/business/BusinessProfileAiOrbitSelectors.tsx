@@ -11,10 +11,7 @@ export const BUSINESS_AI_TONE_OPTIONS = [
 
 export const BUSINESS_AI_LANGUAGE_OPTIONS = [
   { value: "en", label: "English" },
-  { value: "ar", label: "Arabic" },
-  { value: "es", label: "Spanish" },
-  { value: "fr", label: "French" },
-  { value: "de", label: "German" },
+  { value: "sq", label: "Albanian" },
 ] as const;
 
 const toneItems: OrbitSelectorItem[] = BUSINESS_AI_TONE_OPTIONS.map((option) => ({
@@ -70,7 +67,7 @@ export function BusinessProfileAiOrbitSelectors({
         <OrbitSelector
           ariaLabel="AI language"
           items={languageItems}
-          selectedValue={language}
+          selectedValue={BUSINESS_AI_LANGUAGE_OPTIONS.some((o) => o.value === language) ? language : "en"}
           onSelect={onLanguageChange}
           rotationInterval={2500}
           centralContent={(item) => (
