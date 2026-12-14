@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useTr } from "@/lib/uiSq";
 
 type Plan = {
   plan_key: string;
@@ -22,9 +23,9 @@ type Plan = {
 type Entitlement = { status: string; valid_until: string | null; can_manage: boolean } | null;
 
 const FUNDING_LABEL: Record<Plan["ai_funding_mode"], string> = {
-  byok: "AI me çelësin tënd (e paguan vetë te ofruesi)",
-  managed: "AI e përfshirë nga Pulse",
-  hybrid: "AI e përfshirë, ose me çelësin tënd",
+  byok: "AI with your own key (you pay the provider yourself)",
+  managed: "AI included by Pulse",
+  hybrid: "AI included, or with your own key",
 };
 
 const formatBytes = (bytes: number) =>
@@ -43,6 +44,8 @@ async function functionError(error: unknown, fallback: string): Promise<string> 
 
 /** Shown when a workspace has no active LEAH entitlement. LEAH is bought separately from the Pulse AI plans. */
 export function LeahBillingCard({ workspaceId, reason }: { workspaceId: string; reason?: string | null }) {
+  const tr = useTr();
+  const fill = (key: string, vars: Record<string, string | number>) => tr(key).replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name]));
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [entitlement, setEntitlement] = useState<Entitlement>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -53,12 +56,13 @@ export function LeahBillingCard({ workspaceId, reason }: { workspaceId: string; 
       body: { workspace_id: workspaceId, action: "billing.plans" },
     });
     if (error) {
-      toast.error(await functionError(error, "Nuk u ngarkuan paketat e LEAH"));
+      toast.error(await functionError(error, tr("Could not load the LEAH plans")));
       setPlans([]);
       return;
     }
     setPlans(data?.plans ?? []);
     setEntitlement(data?.entitlement ?? null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceId]);
 
   useEffect(() => { void load(); }, [load]);
@@ -88,11 +92,11 @@ export function LeahBillingCard({ workspaceId, reason }: { workspaceId: string; 
       const { data, error } = await supabase.functions.invoke<{ url?: string; error?: string }>("leah-session", {
         body: { workspace_id: workspaceId, action, ...(planKey ? { plan_key: planKey } : {}) },
       });
-      if (error) throw new Error(await functionError(error, "Pagesa nuk u hap"));
-      if (!data?.url) throw new Error(data?.error || "Pagesa nuk u hap");
+      if (error) throw new Error(await functionError(error, tr("The payment page could not be opened")));
+      if (!data?.url) throw new Error(data?.error || tr("The payment page could not be opened"));
       window.location.href = data.url;
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "Pagesa nuk u hap");
+      toast.error(cause instanceof Error ? cause.message : tr("The payment page could not be opened"));
       setBusy(null);
     }
   };
@@ -100,54 +104,54 @@ export function LeahBillingCard({ workspaceId, reason }: { workspaceId: string; 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>LEAH nuk është aktive për këtë biznes</CardTitle>
+        <CardTitle>{tr("LEAH is not active for this business")}</CardTitle>
         <CardDescription>
-          {reason?.includes("expired") ? "Abonimi i LEAH ka mbaruar. " : ""}
-          LEAH blihet veçmas nga paketat e Pulse AI. Zgjidh një paketë dhe paguaj me PayPal.
+          {reason?.includes("expired") ? `${tr("The LEAH subscription has expired.")} ` : ""}
+          {tr("LEAH is bought separately from the Pulse AI plans. Choose a plan and pay with PayPal.")}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {waitingForPayPal && (
           <p className="flex items-center gap-2 text-sm">
-            <Loader2 className="h-4 w-4 animate-spin" /> Po presim konfirmimin e pagesës nga PayPal. Kjo zgjat disa sekonda.
+            <Loader2 className="h-4 w-4 animate-spin" /> {tr("Waiting for PayPal to confirm the payment. This takes a few seconds.")}
           </p>
         )}
         {plans === null && <Loader2 className="h-4 w-4 animate-spin" />}
-        {plans?.length === 0 && <p className="text-sm text-muted-foreground">LEAH nuk është ende në shitje. Na kontakto për akses.</p>}
+        {plans?.length === 0 && <p className="text-sm text-muted-foreground">{tr("LEAH is not on sale yet. Contact us for access.")}</p>}
         {plans?.map((plan) => (
           <div key={plan.plan_key} className="flex flex-col gap-2 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <div className="font-medium">{plan.name}</div>
               {plan.monthly_price_all !== null && (
                 <div className="text-sm">
-                  <span className="font-semibold">{plan.monthly_price_all.toLocaleString("sq-AL")} lekë/muaj</span>
+                  <span className="font-semibold">{plan.monthly_price_all.toLocaleString("sq-AL")} {tr("lek/month")}</span>
                   {plan.monthly_price_eur !== null && (
-                    <span className="text-muted-foreground"> · faturohet {plan.monthly_price_eur.toFixed(2)} € në muaj përmes PayPal</span>
+                    <span className="text-muted-foreground"> · {fill("billed {amount} € per month through PayPal", { amount: plan.monthly_price_eur.toFixed(2) })}</span>
                   )}
                 </div>
               )}
               {plan.description && <p className="text-sm text-muted-foreground">{plan.description}</p>}
               <p className="text-xs text-muted-foreground">
-                {plan.points_per_month > 0 ? `${plan.points_per_month.toLocaleString()} pikë në muaj · ` : ""}{plan.concurrency_limit} punë njëkohësisht
-                {plan.included_monthly_tokens > 0 ? ` · ${plan.included_monthly_tokens.toLocaleString()} tokena në muaj` : ""}
-                {plan.storage_bytes_limit > 0 ? ` · ${formatBytes(plan.storage_bytes_limit)} ruajtje` : ""}
-                {plan.included_monthly_deploys > 0 ? ` · ${plan.included_monthly_deploys} deploy në muaj` : ""}
-                {` · ${FUNDING_LABEL[plan.ai_funding_mode]}`}
+                {plan.points_per_month > 0 ? `${fill("{n} points per month", { n: plan.points_per_month.toLocaleString() })} · ` : ""}{fill("{n} jobs at the same time", { n: plan.concurrency_limit })}
+                {plan.included_monthly_tokens > 0 ? ` · ${fill("{n} tokens per month", { n: plan.included_monthly_tokens.toLocaleString() })}` : ""}
+                {plan.storage_bytes_limit > 0 ? ` · ${fill("{n} of storage", { n: formatBytes(plan.storage_bytes_limit) })}` : ""}
+                {plan.included_monthly_deploys > 0 ? ` · ${fill("{n} deploys per month", { n: plan.included_monthly_deploys })}` : ""}
+                {` · ${tr(FUNDING_LABEL[plan.ai_funding_mode])}`}
               </p>
             </div>
             <Button disabled={busy !== null} onClick={() => void go("billing.checkout", plan.plan_key)}>
-              {busy === plan.plan_key ? <Loader2 className="h-4 w-4 animate-spin" /> : "Paguaj me PayPal"}
+              {busy === plan.plan_key ? <Loader2 className="h-4 w-4 animate-spin" /> : tr("Pay with PayPal")}
             </Button>
           </div>
         ))}
         {entitlement?.can_manage && (
           <Button variant="outline" disabled={busy !== null} onClick={() => void go("billing.portal")}>
-            Menaxho abonimin
+            {tr("Manage subscription")}
           </Button>
         )}
         <p className="text-xs text-muted-foreground">
-          Çmimi bazë është në lekë; PayPal e faturon shumën e treguar në euro, me kursin e paketave të Pulse AI. Nuk ka tarifa të tjera nga ne.
-          Nëse lidh AI ose plugin të palës së tretë, e paguan vetë te ofruesi; nuk ngarkohet te Pulse AI.
+          {tr("The base price is in lek; PayPal bills the amount shown in euro, at the Pulse AI plan rate. We charge no other fees.")}
+          {" "}{tr("If you connect a third-party AI or plugin, you pay the provider yourself; it is not charged to Pulse AI.")}
         </p>
       </CardContent>
     </Card>

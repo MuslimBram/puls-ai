@@ -103,6 +103,8 @@ export default function LeahChatRuntime() {
   const [emojiMenuOpen, setEmojiMenuOpen] = useState(false);
   const [mode, setMode] = useState<Mode>("text");
   const tr = useTr();
+  const trRef = useRef(tr);
+  trRef.current = tr;
   const [searchParams, setSearchParams] = useSearchParams();
   // "Create with LEAH" from the Plugins page opens here with a prepared request.
   useEffect(() => {
@@ -214,12 +216,12 @@ ${p.text}`).join("\n\n---\n\n");
     if (authLoading || workspaceLoading) return;
     if (!user) {
       setInitializing(false);
-      setError("Hyr në Pulse AI për të hapur LEAH.");
+      setError(trRef.current("Sign in to Pulse AI to open LEAH."));
       return;
     }
     if (!workspace?.id) {
       setInitializing(false);
-      setError(workspaces.length ? "Zgjidh një biznes për të hapur LEAH." : "Nuk ka ende biznes të lidhur me këtë llogari.");
+      setError(workspaces.length ? trRef.current("Choose a business to open LEAH.") : trRef.current("No business is connected to this account yet."));
       return;
     }
     try {
@@ -263,7 +265,7 @@ ${p.text}`).join("\n\n---\n\n");
     try {
       const uploaded: LeahAttachment[] = [];
       for (const file of files) {
-        if (file.size > 10 * 1024 * 1024) throw new Error("Skedari është mbi kufirin 10 MB");
+        if (file.size > 10 * 1024 * 1024) throw new Error(trRef.current("The file is over the 10 MB limit"));
         const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
         const path = `${workspace.id}/${crypto.randomUUID()}-${safeName}`;
         const { error: uploadError } = await supabase.storage.from("leah-attachments").upload(path, file, {
@@ -275,7 +277,7 @@ ${p.text}`).join("\n\n---\n\n");
       }
       setAttachments((current) => [...current, ...uploaded]);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Ngarkimi dështoi");
+      setError(cause instanceof Error ? cause.message : trRef.current("Upload failed"));
     }
   };
 
@@ -291,25 +293,25 @@ ${p.text}`).join("\n\n---\n\n");
   // The right-hand work panel: latest generated images (to mark up) and the latest answer.
   useRegisterWorkPanel(isAdmin);
   const panelImages = messages.flatMap((m) => (m.media?.kind === "image" && m.media.status === "succeeded" && m.media.output_path ? [{ id: m.media.id, path: m.media.output_path }] : []))
-    .map((image, i) => ({ ...image, label: `Imazhi ${i + 1}` }));
+    .map((image, i) => ({ ...image, label: `${tr("Image")} ${i + 1}` }));
   const latestText = [...messages].reverse().find((m) => m.role === "assistant" && !m.media && m.content.trim())?.content ?? null;
   const attachAnnotation = async (file: File) => {
     await uploadFiles([file]);
-    toast.success("Shënimi u shtua në bisedë. Shkruaj çfarë dëshiron të ndryshojë LEAH.");
+    toast.success(tr("Note added to the chat. Write what you want LEAH to change."));
     textareaRef.current?.focus();
   };
 
   // "Create ..." in the panel starts a request in the chat; LEAH answers with the content as text.
   const OUTPUT_PROMPTS: Record<LeahOutputKind, string> = {
-    page: "Krijo një faqe interneti (HTML i plotë në një skedar) për: ",
-    document: "Shkruaj një dokument të plotë për: ",
-    presentation: "Krijo një prezantim me slajde (titull dhe pika për secilin slajd) për: ",
-    spreadsheet: "Krijo një tabelë (kolonat dhe rreshtat, në format tabele) për: ",
-    site: "Krijo një sajt me disa faqe (strukturën dhe përmbajtjen e secilës faqe) për: ",
+    page: "Create a web page (complete HTML in one file) for: ",
+    document: "Write a complete document for: ",
+    presentation: "Create a slide presentation (title and bullet points for each slide) for: ",
+    spreadsheet: "Create a spreadsheet (columns and rows, in table format) for: ",
+    site: "Create a multi-page site (structure and content of each page) for: ",
   };
   const startOutput = (kind: LeahOutputKind) => {
     setMode("text");
-    setInput(OUTPUT_PROMPTS[kind]);
+    setInput(tr(OUTPUT_PROMPTS[kind]));
     window.setTimeout(() => textareaRef.current?.focus(), 0);
   };
   const startMode = (next: "image" | "video" | "voice") => {
@@ -417,14 +419,14 @@ ${p.text}`).join("\n\n---\n\n");
   // change or delete data in a connected plugin.
   const applyReply = async (data: ChatReply | null) => {
     if (data?.connector_errors?.length) {
-      toast.warning(`Disa shtesa nuk u lidhën: ${data.connector_errors.map((e) => `${e.connector} (${e.code})`).join(", ")}`);
+      toast.warning(`${tr("Some plugins could not connect")}: ${data.connector_errors.map((e) => `${e.connector} (${e.code})`).join(", ")}`);
     }
     if (data?.switched_from?.length && data.text) {
       // The AI the user picked had no credit or its key failed; LEAH answered
       // with another one. Owners and admins also get a notification.
-      const why = { no_credit: "i mbaruan kreditet", invalid_key: "çelësi nuk pranohet", forbidden: "çelësi nuk ka leje" } as const;
+      const why = { no_credit: tr("out of credit"), invalid_key: tr("the key is not accepted"), forbidden: tr("the key has no permission") } as const;
       const list = data.switched_from.map((s) => `${PROVIDER_NAMES[s.provider] ?? s.provider} (${why[s.reason] ?? s.reason})`).join(", ");
-      toast.warning(`${list}. LEAH vazhdoi me ${PROVIDER_NAMES[data.provider ?? ""] ?? data.provider ?? "një AI tjetër"}.`, { duration: 9000 });
+      toast.warning(`${list}. ${tr("LEAH continued with")} ${PROVIDER_NAMES[data.provider ?? ""] ?? data.provider ?? tr("another AI")}.`, { duration: 9000 });
     }
     if (data?.thread_id) setThreadId(data.thread_id);
     if (data?.pending_action) {
@@ -484,7 +486,7 @@ ${p.text}`).join("\n\n---\n\n");
   const placeholder = mode === "image" ? tr("Describe the image you want…")
     : mode === "video" ? tr("Describe the video scene (about 6 seconds)…")
     : mode === "voice" ? tr("Write the text LEAH should read aloud…")
-    : "Shkruaj kërkesën për LEAH…";
+    : tr("Write your request for LEAH…");
 
   const handleComposerKeyDown =(event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
@@ -501,7 +503,7 @@ ${p.text}`).join("\n\n---\n\n");
       <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Sparkles className="h-6 w-6 text-primary" />LEAH</h1>
-          <p className="mt-1 text-sm text-muted-foreground">LEAH orkestrohet nga AI kryesor i Pulse AI për lidhje, skedarë dhe gjenerim të kontrolluar.</p>
+          <p className="mt-1 text-sm text-muted-foreground">{tr("LEAH is orchestrated by the main Pulse AI for connections, files and controlled generation.")}</p>
         </div>
         {isAdmin && <LeahCreateMenus onCreate={startOutput} onPickFiles={uploadFiles} />}
       </div>
@@ -509,37 +511,37 @@ ${p.text}`).join("\n\n---\n\n");
         ? <LeahBillingCard workspaceId={workspace.id} reason={error} />
         : error && <Alert variant="destructive"><AlertTitle>LEAH</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {!initializing && user && !workspace?.id && <Card>
-        <CardHeader><CardTitle>Zgjidh biznesin</CardTitle></CardHeader>
+        <CardHeader><CardTitle>{tr("Choose a business")}</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          {workspaces.length > 0 ? <select aria-label="Zgjidh biznesin aktiv" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" defaultValue="" onChange={(event) => { if (event.target.value) switchWorkspace(event.target.value); }}>
-            <option value="" disabled>Zgjidh biznesin</option>
+          {workspaces.length > 0 ? <select aria-label={tr("Choose the active business")} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" defaultValue="" onChange={(event) => { if (event.target.value) switchWorkspace(event.target.value); }}>
+            <option value="" disabled>{tr("Choose a business")}</option>
             {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select> : <Link to="/managed-businesses" className="inline-flex rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">Shto biznes</Link>}
+          </select> : <Link to="/managed-businesses" className="inline-flex rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">{tr("Add a business")}</Link>}
         </CardContent>
       </Card>}
-      {!initializing && !isAdmin && <Card><CardHeader><CardTitle className="flex items-center gap-2"><Lock className="h-5 w-5" />LEAH është e mbyllur</CardTitle></CardHeader><CardContent className="text-sm text-muted-foreground">Për përdoruesit normalë LEAH do të hapet vetëm me plan aktiv me pagesë. Rregullat dhe çmimi do të vendosen më vonë. Adminët dhe Owner-i kanë akses pa pagesë.</CardContent></Card>}
+      {!initializing && !isAdmin && <Card><CardHeader><CardTitle className="flex items-center gap-2"><Lock className="h-5 w-5" />{tr("LEAH is locked")}</CardTitle></CardHeader><CardContent className="text-sm text-muted-foreground">{tr("For regular users, LEAH will open only with an active paid plan. Rules and price will be set later. Admins and the Owner have free access.")}</CardContent></Card>}
       {isAdmin && <LeahScrollUpButton anchorRef={msgsRef} />}
-      {isAdmin && <Card ref={chatRef} className="flex min-h-[60vh] flex-col lg:min-h-0 lg:flex-1"><CardHeader className="border-b"><CardTitle className="flex items-center gap-2"><Bot className="h-5 w-5" />LEAH Chat</CardTitle><p className="text-xs text-muted-foreground">Ti shkruan kërkesën. Orchestrator-i i Pulse AI zgjedh provider-in dhe modelin në prapaskenë.</p></CardHeader><CardContent className="flex min-h-0 flex-1 flex-col gap-4 p-4"><div className="relative flex min-h-0 flex-1 flex-col rounded-lg border bg-muted/20"><LeahChatNavigator anchorRef={msgsRef} items={messages.flatMap((m, i) => m.role === "user" && m.content.trim() ? [{ index: i, text: m.content.replace(/\s+/g, " ").slice(0, 120) }] : [])} /><div ref={msgsRef} className="max-h-[60vh] flex-1 space-y-4 overflow-y-auto p-4 md:pr-10 lg:max-h-none">{messages.length === 0 && <div className="flex h-full min-h-40 items-center justify-center text-center text-sm text-muted-foreground">Shkruaj çfarë dëshiron të gjenerojë LEAH.</div>}{messages.map((message, index) => <div key={`${message.role}-${index}`} id={leahMessageId(index)} className={`flex scroll-mt-4 ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm ${message.role === "user" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>{message.media ? <MediaResult job={message.media} /> : message.content}{message.tools && message.tools.length > 0 && <div className="mt-2 border-t pt-2 text-[11px] text-muted-foreground">{message.tools.map((t, i) => <div key={i} className="flex items-center gap-1"><Plug className="h-3 w-3" />{t.connector} · {t.tool} · {t.status === "succeeded" ? "u krye" : t.status === "rejected" ? "u refuzua" : "dështoi"}</div>)}</div>}{message.role === "assistant" && message.tokens && <div className="mt-2 text-[10px] text-muted-foreground">{message.tokens.total.toLocaleString()} {tr("tokens")}</div>}</div></div>)}{pending && <div className="rounded-xl border border-amber-600/50 bg-amber-500/10 p-4 text-sm">
-                <p className="flex items-center gap-2 font-medium"><ShieldAlert className="h-4 w-4 text-amber-500" />LEAH kërkon leje për një veprim</p>
-                <p className="mt-1 text-xs text-muted-foreground">Ky veprim mund të ndryshojë ose fshijë të dhëna te shtesa „{pending.connector_name}”. Nuk kryhet pa miratimin tënd.</p>
-                <p className="mt-2 text-xs"><span className="font-medium">Veprimi:</span> {pending.tool_title || pending.tool_name}</p>
+      {isAdmin && <Card ref={chatRef} className="flex min-h-[60vh] flex-col lg:min-h-0 lg:flex-1"><CardHeader className="border-b"><CardTitle className="flex items-center gap-2"><Bot className="h-5 w-5" />LEAH Chat</CardTitle><p className="text-xs text-muted-foreground">{tr("You write the request. Pulse AI picks the provider and the model behind the scenes.")}</p></CardHeader><CardContent className="flex min-h-0 flex-1 flex-col gap-4 p-4"><div className="relative flex min-h-0 flex-1 flex-col rounded-lg border bg-muted/20"><LeahChatNavigator anchorRef={msgsRef} items={messages.flatMap((m, i) => m.role === "user" && m.content.trim() ? [{ index: i, text: m.content.replace(/\s+/g, " ").slice(0, 120) }] : [])} /><div ref={msgsRef} className="max-h-[60vh] flex-1 space-y-4 overflow-y-auto p-4 md:pr-10 lg:max-h-none">{messages.length === 0 && <div className="flex h-full min-h-40 items-center justify-center text-center text-sm text-muted-foreground">{tr("Write what you want LEAH to generate.")}</div>}{messages.map((message, index) => <div key={`${message.role}-${index}`} id={leahMessageId(index)} className={`flex scroll-mt-4 ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm ${message.role === "user" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>{message.media ? <MediaResult job={message.media} /> : message.content}{message.tools && message.tools.length > 0 && <div className="mt-2 border-t pt-2 text-[11px] text-muted-foreground">{message.tools.map((t, i) => <div key={i} className="flex items-center gap-1"><Plug className="h-3 w-3" />{t.connector} · {t.tool} · {t.status === "succeeded" ? tr("done") : t.status === "rejected" ? tr("rejected") : tr("failed")}</div>)}</div>}{message.role === "assistant" && message.tokens && <div className="mt-2 text-[10px] text-muted-foreground">{message.tokens.total.toLocaleString()} {tr("tokens")}</div>}</div></div>)}{pending && <div className="rounded-xl border border-amber-600/50 bg-amber-500/10 p-4 text-sm">
+                <p className="flex items-center gap-2 font-medium"><ShieldAlert className="h-4 w-4 text-amber-500" />{tr("LEAH asks permission for an action")}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{tr("This action may change or delete data in the plugin")} „{pending.connector_name}”. {tr("It will not run without your approval.")}</p>
+                <p className="mt-2 text-xs"><span className="font-medium">{tr("Action:")}</span> {pending.tool_title || pending.tool_name}</p>
                 {pending.description && <p className="mt-1 text-xs text-muted-foreground">{pending.description}</p>}
                 <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-2 text-[11px]">{JSON.stringify(pending.arguments, null, 2).slice(0, 4000)}</pre>
                 <div className="mt-3 flex gap-2">
-                  <Button size="sm" onClick={() => void decide("approve")} disabled={loading}><Check className="mr-1 h-4 w-4" />Miratoje</Button>
-                  <Button size="sm" variant="outline" onClick={() => void decide("reject")} disabled={loading}><X className="mr-1 h-4 w-4" />Refuzoje</Button>
+                  <Button size="sm" onClick={() => void decide("approve")} disabled={loading}><Check className="mr-1 h-4 w-4" />{tr("Approve")}</Button>
+                  <Button size="sm" variant="outline" onClick={() => void decide("reject")} disabled={loading}><X className="mr-1 h-4 w-4" />{tr("Reject")}</Button>
                 </div>
               </div>}{loading && <LeahWorkingIndicator label={tr("LEAH is working…")} />}</div></div><form onSubmit={send} className="shrink-0 rounded-xl border bg-card p-2 shadow-sm">
               <div className="relative flex items-center gap-2 border-b px-1 pb-2">
                 <button type="button" onClick={() => { setModelMenuOpen((open) => !open); setToolMenuOpen(false); setEmojiMenuOpen(false); }} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-muted" aria-expanded={modelMenuOpen}>
                   <Sparkles className="h-4 w-4 shrink-0 text-primary" />
-                  <span className="truncate"><span className="block font-medium">{selectedProvider === "auto" ? "Auto" : (providers.find((provider) => provider.provider === selectedProvider)?.model || platformModels.find((m) => m.provider === selectedProvider)?.label || selectedProvider)}</span><span className="block text-[10px] text-muted-foreground">{selectedProvider === "auto" ? "Recommended · Pulse AI chooses" : providers.some((p) => p.provider === selectedProvider) ? tr("Your workspace key") : tr("Pulse AI platform")}</span></span>
+                  <span className="truncate"><span className="block font-medium">{selectedProvider === "auto" ? tr("Auto") : (providers.find((provider) => provider.provider === selectedProvider)?.model || platformModels.find((m) => m.provider === selectedProvider)?.label || selectedProvider)}</span><span className="block text-[10px] text-muted-foreground">{selectedProvider === "auto" ? tr("Recommended · Pulse AI chooses") : providers.some((p) => p.provider === selectedProvider) ? tr("Your workspace key") : tr("Pulse AI platform")}</span></span>
                   <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${modelMenuOpen ? "rotate-180" : ""}`} />
                 </button>
                 {modelMenuOpen && <div className="absolute bottom-full left-0 z-30 mb-2 w-80 overflow-hidden rounded-xl border bg-card shadow-2xl">
-                  <div className="border-b px-3 py-3 text-sm font-semibold">Select Model</div>
+                  <div className="border-b px-3 py-3 text-sm font-semibold">{tr("Select Model")}</div>
                   <div className="max-h-[60vh] overflow-y-auto p-1">
-                    <button type="button" onClick={() => { setSelectedProvider("auto"); setModelMenuOpen(false); }} className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted ${selectedProvider === "auto" ? "bg-primary/10" : ""}`}><Sparkles className="mt-0.5 h-4 w-4 text-primary" /><span><span className="flex items-center gap-2 text-sm font-medium">Auto <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary">Recommended</span></span><span className="block text-xs text-muted-foreground">Always selects the best validated model</span></span></button>
+                    <button type="button" onClick={() => { setSelectedProvider("auto"); setModelMenuOpen(false); }} className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted ${selectedProvider === "auto" ? "bg-primary/10" : ""}`}><Sparkles className="mt-0.5 h-4 w-4 text-primary" /><span><span className="flex items-center gap-2 text-sm font-medium">{tr("Auto")} <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary">{tr("Recommended")}</span></span><span className="block text-xs text-muted-foreground">{tr("Always selects the best validated model")}</span></span></button>
                     {providers.map((provider) => <button key={provider.provider} type="button" onClick={() => { setSelectedProvider(provider.provider); setModelMenuOpen(false); }} className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted ${selectedProvider === provider.provider ? "bg-primary/10" : ""}`}><Sparkles className="mt-0.5 h-4 w-4 text-orange-400" /><span><span className="block text-sm font-medium">{provider.model || provider.provider}</span><span className="block text-xs text-muted-foreground">{provider.provider} · {tr("your workspace key")}</span></span></button>)}
                     {platformModels.filter((m) => !providers.some((p) => p.provider === m.provider)).length > 0 && <div className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{tr("Pulse AI platform")}</div>}
                     {platformModels.filter((m) => !providers.some((p) => p.provider === m.provider)).map((m) => <button key={m.provider} type="button" onClick={() => { setSelectedProvider(m.provider); setModelMenuOpen(false); }} className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted ${selectedProvider === m.provider ? "bg-primary/10" : ""}`}><Sparkles className="mt-0.5 h-4 w-4 text-sky-400" /><span><span className="block text-sm font-medium">{m.label}</span><span className="block text-xs text-muted-foreground">{m.model}</span></span></button>)}
@@ -549,23 +551,23 @@ ${p.text}`).join("\n\n---\n\n");
                 </div>}
                 <div className="ml-auto flex items-center gap-1">
                   <div className="relative">
-                    <button type="button" onClick={() => { setToolMenuOpen((open) => !open); setModelMenuOpen(false); setEmojiMenuOpen(false); }} className={`flex h-9 w-9 items-center justify-center rounded-lg hover:bg-muted ${toolMenuOpen ? "bg-muted" : ""}`} aria-label="Add tools" aria-expanded={toolMenuOpen}><Plus className={`h-5 w-5 transition-transform ${toolMenuOpen ? "rotate-45" : ""}`} /></button>
+                    <button type="button" onClick={() => { setToolMenuOpen((open) => !open); setModelMenuOpen(false); setEmojiMenuOpen(false); }} className={`flex h-9 w-9 items-center justify-center rounded-lg hover:bg-muted ${toolMenuOpen ? "bg-muted" : ""}`} aria-label={tr("Add tools")} aria-expanded={toolMenuOpen}><Plus className={`h-5 w-5 transition-transform ${toolMenuOpen ? "rotate-45" : ""}`} /></button>
                     {toolMenuOpen && <div className="absolute bottom-full right-0 z-30 mb-2 w-80 overflow-hidden rounded-xl border bg-card shadow-2xl"><div className="space-y-1 p-2">
-                      <label className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><FileUp className="h-4 w-4" /><span><span className="block font-medium">Add photos & files</span><span className="block text-xs text-muted-foreground">Upload from computer</span></span><input ref={uploadInputRef} type="file" multiple accept=".pdf,.txt,.md,.json,image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { void uploadAttachments(event); setToolMenuOpen(false); }} /></label>
-                      <Link to="/knowledge-base" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><LibraryBig className="h-4 w-4" /><span><span className="block font-medium">Add from library</span><span className="block text-xs text-muted-foreground">Browse workspace knowledge</span></span></Link>
+                      <label className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><FileUp className="h-4 w-4" /><span><span className="block font-medium">{tr("Add photos & files")}</span><span className="block text-xs text-muted-foreground">{tr("Upload from computer")}</span></span><input ref={uploadInputRef} type="file" multiple accept=".pdf,.txt,.md,.json,image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { void uploadAttachments(event); setToolMenuOpen(false); }} /></label>
+                      <Link to="/knowledge-base" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><LibraryBig className="h-4 w-4" /><span><span className="block font-medium">{tr("Add from library")}</span><span className="block text-xs text-muted-foreground">{tr("Browse workspace knowledge")}</span></span></Link>
                       <button type="button" onClick={() => { setMode("image"); setToolMenuOpen(false); textareaRef.current?.focus(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-muted"><ImagePlus className="h-4 w-4" /><span><span className="block font-medium">{tr("Create image")}</span><span className="block text-xs text-muted-foreground">{tr("Visualize anything")}</span></span></button>
                       <button type="button" onClick={() => { setMode("video"); setToolMenuOpen(false); textareaRef.current?.focus(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-muted"><Video className="h-4 w-4" /><span><span className="block font-medium">{tr("Create video")}</span><span className="block text-xs text-muted-foreground">{tr("A short clip from a description")}</span></span></button>
                       <button type="button" onClick={() => { setMode("voice"); setToolMenuOpen(false); textareaRef.current?.focus(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-muted"><AudioLines className="h-4 w-4" /><span><span className="block font-medium">{tr("Create voice")}</span><span className="block text-xs text-muted-foreground">{tr("Turn text into speech")}</span></span></button>
-                      <Link to="/sources?type=website" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Search className="h-4 w-4" /><span><span className="block font-medium">Web search</span><span className="block text-xs text-muted-foreground">Find real-time business information</span></span></Link>
-                      <Link to="/deep-analytics" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><BookOpen className="h-4 w-4" /><span><span className="block font-medium">Deep research</span><span className="block text-xs text-muted-foreground">Research with Pulse AI</span></span></Link>
-                      <Link to="/media-studio" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><PenLine className="h-4 w-4" /><span><span className="block font-medium">Sketch</span><span className="block text-xs text-muted-foreground">Draw and attach an image</span></span></Link>
-                      <Link to="/media-studio" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Video className="h-4 w-4" /><span><span className="block font-medium">HeyGen</span><span className="block text-xs text-muted-foreground">Create AI videos and avatars</span></span></Link>
-                      <Link to="/connections" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Sparkles className="h-4 w-4 text-cyan-400" /><span><span className="block font-medium">Canva</span><span className="block text-xs text-muted-foreground">Create, review, edit designs</span></span></Link>
-                      <Link to="/connections" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Link2 className="h-4 w-4 text-emerald-400" /><span><span className="block font-medium">Supabase</span><span className="block text-xs text-muted-foreground">Manage and query databases</span></span></Link>
-                      <Link to="/leah/plugins" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Plus className="h-4 w-4 text-primary" /><span><span className="block font-medium">Plugins</span><span className="block text-xs text-muted-foreground">Add connectors, plugins and marketplaces</span></span></Link>
+                      <Link to="/sources?type=website" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Search className="h-4 w-4" /><span><span className="block font-medium">{tr("Web search")}</span><span className="block text-xs text-muted-foreground">{tr("Find real-time business information")}</span></span></Link>
+                      <Link to="/deep-analytics" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><BookOpen className="h-4 w-4" /><span><span className="block font-medium">{tr("Deep research")}</span><span className="block text-xs text-muted-foreground">{tr("Research with Pulse AI")}</span></span></Link>
+                      <Link to="/media-studio" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><PenLine className="h-4 w-4" /><span><span className="block font-medium">{tr("Sketch")}</span><span className="block text-xs text-muted-foreground">{tr("Draw and attach an image")}</span></span></Link>
+                      <Link to="/media-studio" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Video className="h-4 w-4" /><span><span className="block font-medium">{tr("HeyGen")}</span><span className="block text-xs text-muted-foreground">{tr("Create AI videos and avatars")}</span></span></Link>
+                      <Link to="/connections" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Sparkles className="h-4 w-4 text-cyan-400" /><span><span className="block font-medium">{tr("Canva")}</span><span className="block text-xs text-muted-foreground">{tr("Create, review, edit designs")}</span></span></Link>
+                      <Link to="/connections" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Link2 className="h-4 w-4 text-emerald-400" /><span><span className="block font-medium">{tr("Supabase")}</span><span className="block text-xs text-muted-foreground">{tr("Manage and query databases")}</span></span></Link>
+                      <Link to="/leah/plugins" onClick={() => setToolMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-muted"><Plus className="h-4 w-4 text-primary" /><span><span className="block font-medium">{tr("Plugins")}</span><span className="block text-xs text-muted-foreground">{tr("Add connectors, plugins and marketplaces")}</span></span></Link>
                     </div></div>}
                   </div>
-                  <button type="button" onClick={() => setEmojiMenuOpen((open) => !open)} className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-muted" aria-label="Add emoji"><Smile className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => setEmojiMenuOpen((open) => !open)} className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-muted" aria-label={tr("Add emoji")}><Smile className="h-4 w-4" /></button>
                   {emojiMenuOpen && <div className="absolute bottom-full right-12 z-30 mb-2 grid w-56 grid-cols-8 gap-1 rounded-xl border bg-card p-2 shadow-2xl">{["😀","😂","😍","🔥","✅","🎉","👍","🙏","💡","🚀","❤️","⭐","📈","💬","🎯","🤝"].map((emoji) => <button key={emoji} type="button" onClick={() => insertEmoji(emoji)} className="rounded p-1.5 text-lg hover:bg-muted">{emoji}</button>)}</div>}
                 </div>
               </div>
@@ -575,12 +577,12 @@ ${p.text}`).join("\n\n---\n\n");
               </div>
               <Textarea ref={textareaRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleComposerKeyDown} placeholder={placeholder} className="min-h-20 resize-none border-0 px-2 py-3 shadow-none focus-visible:ring-0" disabled={loading || initializing || !session}/>
               <div className="flex items-center gap-1 border-t px-1 pt-2">
-                <button type="button" onClick={() => wrapSelection("**", "**", "teksti")} className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Bold"><Bold className="h-4 w-4" /></button>
-                <button type="button" onClick={() => wrapSelection("<u>", "</u>", "teksti")} className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Underline"><Underline className="h-4 w-4" /></button>
-                <button type="button" onClick={() => wrapSelection("~~", "~~", "teksti")} className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Strikethrough"><Strikethrough className="h-4 w-4" /></button>
-                <button type="button" onClick={() => wrapSelection("[", "](https://)", "teksti")} className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Insert link"><Link2 className="h-4 w-4" /></button>
-                {attachments.length > 0 && <span className="ml-2 text-xs text-muted-foreground">{attachments.length} skedar{attachments.length === 1 ? "" : "ë"} gati</span>}
-                <Button aria-label="Send" type="submit" size="icon" className="ml-auto h-10 w-10 shrink-0" disabled={loading || initializing || !input.trim() || !session}><Send className="h-4 w-4" /></Button>
+                <button type="button" onClick={() => wrapSelection("**", "**", tr("text"))} className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={tr("Bold")}><Bold className="h-4 w-4" /></button>
+                <button type="button" onClick={() => wrapSelection("<u>", "</u>", tr("text"))} className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={tr("Underline")}><Underline className="h-4 w-4" /></button>
+                <button type="button" onClick={() => wrapSelection("~~", "~~", tr("text"))} className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={tr("Strikethrough")}><Strikethrough className="h-4 w-4" /></button>
+                <button type="button" onClick={() => wrapSelection("[", "](https://)", tr("text"))} className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={tr("Insert link")}><Link2 className="h-4 w-4" /></button>
+                {attachments.length > 0 && <span className="ml-2 text-xs text-muted-foreground">{attachments.length} {attachments.length === 1 ? tr("file ready") : tr("files ready")}</span>}
+                <Button aria-label={tr("Send")} type="submit" size="icon" className="ml-auto h-10 w-10 shrink-0" disabled={loading || initializing || !input.trim() || !session}><Send className="h-4 w-4" /></Button>
               </div>
             </form></CardContent></Card>}
     </div>
