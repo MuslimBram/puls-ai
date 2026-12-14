@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { AppWindow, ArrowLeft, ExternalLink, FileText, FileUp, Globe, LayoutTemplate, LibraryBig, Loader2, Plug, Plus, Presentation, Sheet } from "lucide-react";
+import { AppWindow, ArrowLeft, ExternalLink, FileText, FileUp, Globe, LayoutTemplate, LibraryBig, Loader2, PanelRight, Plug, Plus, Presentation, Sheet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useTr } from "@/lib/uiSq";
-import { PANEL_FRAME_NAME, closePanelPage, openPanelPage, useLayoutPanels } from "@/lib/layoutPanels";
+import { PANEL_FRAME_NAME, closePanelPage, openPanelPage, toggleWorkPanel, useLayoutPanels } from "@/lib/layoutPanels";
 import { LeahAnnotator } from "@/components/leah/LeahAnnotator";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -30,6 +30,7 @@ const sectionTitle = "text-xs font-semibold uppercase tracking-wide text-muted-f
 export function LeahCreateMenus({ onCreate, onPickFiles }: { onCreate: (kind: LeahOutputKind) => void; onPickFiles: (files: File[]) => void | Promise<void> }) {
   const tr = useTr();
   const fileInput = useRef<HTMLInputElement>(null);
+  const { panelOpen } = useLayoutPanels();
   const trigger = "inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground";
   return (
     <div className="flex shrink-0 items-center gap-2">
@@ -53,6 +54,7 @@ export function LeahCreateMenus({ onCreate, onPickFiles }: { onCreate: (kind: Le
           <DropdownMenuItem onClick={() => openPanelPage("/knowledge-base")}><LibraryBig className="mr-2 h-4 w-4" />{tr("Add from library")}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <button type="button" onClick={toggleWorkPanel} aria-pressed={panelOpen} className={`${trigger} w-8 justify-center px-0 ${panelOpen ? "bg-muted text-foreground" : ""}`} aria-label={panelOpen ? tr("Hide work panel") : tr("Show work panel")} title={panelOpen ? tr("Hide work panel") : tr("Show work panel")}><PanelRight className="h-4 w-4" /></button>
       <input
         ref={fileInput}
         type="file"
