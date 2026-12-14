@@ -38,7 +38,7 @@ describe("Voice AI relay workspace boundary", () => {
 
   it("requires an enabled voice-AI channel in the resolved workspace", () => {
     expect(relay).toContain('.eq("workspace_id", workspaceId)');
-    expect(relay).toContain('.eq("channel_type", "voip")');
+    expect(relay).toContain('.eq("id", wsCreds.channel_id)');
     expect(relay).toContain('.eq("is_enabled", true)');
     expect(relay).toContain("if (!ch?.voice_ai_enabled)");
   });
@@ -53,7 +53,7 @@ describe("Voice AI relay workspace boundary", () => {
   it("uses the current ConversationRelay end-session protocol for human handoff", () => {
     expect(relay).toContain('type: "end"');
     expect(relay).toContain("handoffData: JSON.stringify");
-    expect(relay).toContain('reasonCode: "live-agent-handoff"');
+    expect(relay).toContain('reasonCode: HUMAN_HANDOFF_CODE');
     expect(relay).not.toContain('type: "handoff"');
   });
 

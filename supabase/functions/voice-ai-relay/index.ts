@@ -15,6 +15,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { verifyTwilioSignature } from "../_shared/webhook-signatures.ts";
 import { resolveWorkspaceFromCalledNumber } from "../_shared/twilio-workspace-resolver.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { HUMAN_HANDOFF_CODE, wantsHumanOperator } from "../_shared/telephony/voice-handoff.ts";
 import { languageInstruction } from "../_shared/voice-language.ts";
 import {
   blocksNormalIngress,
@@ -137,11 +138,8 @@ Deno.serve(async (req) => {
   const { data: ch } = await sb.from("channels")
     .select("voice_ai_enabled, settings")
     .eq("workspace_id", workspaceId)
-    .eq("channel_type", "voip")
+    .eq("id", wsCreds.channel_id)
     .eq("is_enabled", true)
-    .order("voice_ai_enabled", { ascending: false })
-    .order("created_at", { ascending: true })
-    .limit(1)
     .maybeSingle();
 
   if (!ch?.voice_ai_enabled) {
@@ -184,6 +182,7 @@ RULES:
       session = existing ?? (await sb.from("voice_ai_sessions").insert({
         call_sid: callSid,
         workspace_id: workspaceId,
+        channel_id: wsCreds.channel_id,
         caller_number: callerNum,
         direction: "inbound",
         session_status: "active",
@@ -192,11 +191,7 @@ RULES:
         conversation_turns: [],
       }).select().single()).data;
 
-      const greeting = custName
-        ? `Hello ${custName}, thank you for calling ${bizName}. How can I help you today?`
-        : `Thank you for calling ${bizName}. How can I help you today?`;
-
-      socket.send(JSON.stringify({ type: "text", token: greeting, last: true }));
+      // Twilio already played the configured greeting; do not greet a second time.
     } catch (e: any) {
       console.error("[voice-ai-relay] onopen:", e.message);
       socket.close(1011, "voice_session_initialization_failed");
@@ -269,17 +264,7 @@ RULES:
 
       const turns = (session?.conversation_turns as Array<any>) ?? [];
 
-      const handoffPhrases = [
-        "human",
-        "agent",
-        "person",
-        "speak to someone",
-        "talk to someone",
-        "representative",
-        "manager",
-        "real person",
-      ];
-      if (handoffPhrases.some((p) => userText.toLowerCase().includes(p))) {
+      if (wantsHumanOperator(userText)) {
         await sb.from("voice_ai_sessions").update({
           human_handoff_requested: true,
           handoff_reason: "caller_requested",
@@ -289,14 +274,9 @@ RULES:
           .eq("call_sid", callSid)
           .eq("workspace_id", workspaceId);
         socket.send(JSON.stringify({
-          type: "text",
-          token: "Of course! Connecting you with a human agent right away. Please hold.",
-          last: true,
-        }));
-        socket.send(JSON.stringify({
           type: "end",
           handoffData: JSON.stringify({
-            reasonCode: "live-agent-handoff",
+            reasonCode: HUMAN_HANDOFF_CODE,
             reason: "caller_requested",
           }),
         }));
@@ -331,13 +311,16 @@ RULES:
 
   socket.onclose = async () => {
     await sb.from("voice_ai_sessions").update({
-      session_status: "ended",
       ended_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
       .eq("call_sid", callSid)
       .eq("workspace_id", workspaceId)
       .catch(() => {});
+    // Preserve the handoff state rather than overwriting it when the socket closes.
+    await sb.from("voice_ai_sessions").update({ session_status: "ended" })
+      .eq("call_sid", callSid).eq("workspace_id", workspaceId)
+      .eq("session_status", "active");
   };
 
   return response;

@@ -8,6 +8,8 @@ import { getServiceKey } from "../_shared/admin-client.ts";
 import { handleTelephonyWebhook } from "../_shared/telephony/webhook-handler.ts";
 import { isTelephonyWebhookRequest } from "../_shared/telephony/providers.ts";
 
+import { operatorPhone, shouldRouteRelayExit } from "../_shared/telephony/voice-handoff.ts";
+
 const ALLOW_ANY_ORIGIN = true;
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: ALLOW_ANY_ORIGIN });
 
@@ -106,6 +108,45 @@ serve(async (req) => {
     const statusCallbackUrl = `${supabaseUrl}/functions/v1/twilio-status-callback?workspace_id=${resolvedWorkspaceId}`;
     const inboundUrl = `${supabaseUrl}/functions/v1/twilio-inbound-call?workspace_id=${resolvedWorkspaceId}`;
 
+    if (url.searchParams.get("voice_relay") === "ended") {
+      const xmlHeaders = { ...getCors(req), "Content-Type": "application/xml" };
+      const reply = (body: string) => new Response(
+        `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`,
+        { headers: xmlHeaders },
+      );
+      if (!callSid || !shouldRouteRelayExit({
+        sessionStatus: params.SessionStatus,
+        handoffData: params.HandoffData,
+      })) return reply("<Hangup/>");
+
+      // Run after the original Twilio verification. Do not re-enter Voice AI or
+      // create another call record for the same inbound leg.
+      const { data: call } = await supabase.from("call_records").select("id")
+        .eq("workspace_id", resolvedWorkspaceId)
+        .eq("channel_provider", "twilio")
+        .eq("call_direction", "inbound")
+        .eq("external_call_id", callSid)
+        .limit(1).maybeSingle();
+      if (!call) return reply("<Hangup/>");
+
+      const { data: line } = await supabase.from("channels").select("human_handoff_number")
+        .eq("id", wsCreds.channel_id).eq("workspace_id", resolvedWorkspaceId).maybeSingle();
+      const target = operatorPhone(
+        [line?.human_handoff_number, wsCreds.settings.agent_forward_number],
+        [wsCreds.phone_number, wsCreds.settings.forwarded_from_number, callerNumber],
+      );
+      if (target) return reply(`<Dial timeout="25" answerOnBridge="true"><Number>${target}</Number></Dial>`);
+
+      const { data: agents } = await supabase.from("agent_telephony_state").select("user_id")
+        .eq("workspace_id", resolvedWorkspaceId).eq("telephony_status", "online")
+        .order("calls_handled_today", { ascending: true }).limit(1);
+      const agent = agents?.[0];
+      if (agent) {
+        return reply(`<Dial timeout="25" answerOnBridge="true"><Client>${esc(agent.user_id)}</Client></Dial>`);
+      }
+      return reply("<Say>No operator is available. Please try again later.</Say><Hangup/>");
+    }
+
     if (ivrNodeId) {
       const twiml = await handleIvrNode(
         supabase,
@@ -160,12 +201,12 @@ serve(async (req) => {
         const relayUrl = `${supabaseUrl.replace(/^http/, "ws")}/functions/v1/voice-ai-relay`
           + `?CallSid=${encodeURIComponent(callSid)}&To=${encodeURIComponent(calledNumber)}&From=${encodeURIComponent(callerNumber)}`;
         const greeting = language.toLowerCase().startsWith("sq")
-          ? "Përshëndetje, faleminderit që na telefonuat. Si mund t'ju ndihmoj?"
-          : "Hello, thank you for calling. How can I help you?";
+          ? "Përshëndetje! Jam asistenti virtual. Si mund t'ju ndihmoj?"
+          : "Hello! I’m the virtual assistant. How can I help?";
         const voiceAttr = wsCreds.settings.tts_voice ? ` voice="${esc(wsCreds.settings.tts_voice)}"` : "";
         const twiml = `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
-  <Connect>
+  <Connect action="${esc(inboundUrl + "&voice_relay=ended")}" method="POST">
     <ConversationRelay url="${esc(relayUrl)}" language="${esc(language)}" transcriptionProvider="Google"${voiceAttr} interruptible="true" welcomeGreeting="${esc(greeting)}" />
   </Connect>
 </Response>`;
