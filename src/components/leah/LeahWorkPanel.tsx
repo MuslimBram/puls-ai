@@ -49,7 +49,6 @@ export function LeahCreateMenus({ onCreate, onPickFiles }: { onCreate: (kind: Le
           <button type="button" className={trigger} aria-label={tr("Add a source")}><Plus className="h-4 w-4" />{tr("Sources")}</button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuItem onClick={() => openPanelPage("/leah/plugins")}><Plug className="mr-2 h-4 w-4" />{tr("Connect plugins")}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => fileInput.current?.click()}><FileUp className="mr-2 h-4 w-4" />{tr("Add photos and files")}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => openPanelPage("/knowledge-base")}><LibraryBig className="mr-2 h-4 w-4" />{tr("Add from library")}</DropdownMenuItem>
         </DropdownMenuContent>

@@ -12,6 +12,7 @@ import { useRolePermissions } from "@/hooks/useRolePermissions";
 import { useMonetizationCatalog } from "@/hooks/useMonetizationCatalog";
 import { useWorkspaceMembership } from "@/hooks/useWorkspaceMembership";
 import { useBusinessProfile } from "@/hooks/useBusinessProfile"; // R111-C1: Authorized businesses
+import { AutoReplySettings } from "@/components/channels/AutoReplySettings";
 import { ChannelConnectionModal } from "@/components/channels/ChannelConnectionModal";
 import { ConnectedChannelCard } from "@/components/channels/ConnectedChannelCard";
 import { ChannelCatalogCard } from "@/components/channels/ChannelCatalogCard";
@@ -105,6 +106,8 @@ const Channels = () => {
                 </CardContent>
               </Card>
             )}
+
+            <AutoReplySettings canWrite={workspaceCanWrite} />
 
             <Card>
               <CardHeader>
