@@ -231,7 +231,11 @@ export const useUploadDocument = () => {
         return ingestMutation.mutateAsync({ file_name: file.name, content_text: text });
       }
 
-      const filePath = `${user.id}/${activeBusiness.id}/${Date.now()}-${file.name}`;
+      // The storage policy wants <user id>/<workspace id>/..., so one business never reads another's files.
+      const workspaceId = activeBusiness.workspace_id;
+      if (!workspaceId) throw new Error("This business has no workspace.");
+      const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, "_");
+      const filePath = `${user.id}/${workspaceId}/${Date.now()}-${safeName}`;
       const { error: uploadError } = await supabase.storage
         .from("knowledge-documents")
         .upload(filePath, file);
