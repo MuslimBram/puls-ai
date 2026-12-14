@@ -17,10 +17,7 @@ describe("BusinessProfileAiOrbitSelectors", () => {
     ]);
     expect(BUSINESS_AI_LANGUAGE_OPTIONS.map((option) => option.value)).toEqual([
       "en",
-      "ar",
-      "es",
-      "fr",
-      "de",
+      "sq",
     ]);
   });
 
@@ -41,9 +38,9 @@ describe("BusinessProfileAiOrbitSelectors", () => {
     expect(screen.getByRole("option", { name: "English" })).toHaveAttribute("aria-selected", "true");
 
     fireEvent.click(screen.getByRole("option", { name: "Friendly" }));
-    fireEvent.click(screen.getByRole("option", { name: "French" }));
+    fireEvent.click(screen.getByRole("option", { name: "Albanian" }));
 
     expect(onToneChange).toHaveBeenCalledWith("friendly");
-    expect(onLanguageChange).toHaveBeenCalledWith("fr");
+    expect(onLanguageChange).toHaveBeenCalledWith("sq");
   });
 });
