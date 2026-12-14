@@ -8,7 +8,7 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { TrialCountdown } from "@/components/TrialCountdown";
 import { SoftphoneWidget } from "@/components/telephony/SoftphoneWidget";
 import { AgentStatusBar } from "@/components/telephony/AgentStatusBar";
-import { Menu, ArrowLeft, ArrowRight, Home, PanelLeftOpen, PanelRight } from "lucide-react";
+import { Menu, ArrowLeft, ArrowRight, Home, PanelLeftOpen, PanelRight, RotateCw } from "lucide-react";
 import { setMenuHidden, toggleWorkPanel, useLayoutPanels } from "@/lib/layoutPanels";
 import { getNavGroupsForRoles } from "./nav-config";
 import { getNavLabel } from "./nav-labels";
@@ -84,6 +84,16 @@ export const DashboardHeader = ({
 
       {/* Navigation cluster — sits next to Translate / language area on the left */}
       <div className="flex items-center gap-0.5">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 text-muted-foreground hover:text-foreground"
+          onClick={() => window.location.reload()}
+          aria-label={isSq ? "Rifresko faqen" : "Reload page"}
+          title={isSq ? "Rifresko" : "Reload"}
+        >
+          <RotateCw className="h-4 w-4" />
+        </Button>
         <Button
           variant="ghost"
           size="icon"

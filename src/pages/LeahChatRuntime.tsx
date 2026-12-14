@@ -14,7 +14,7 @@ import { type LeahThread } from "@/components/leah/LeahThreadList";
 import { toast } from "@/components/ui/sonner";
 import { LeahChatNavigator, LeahWorkingIndicator, LeahScrollUpButton, formatDuration, leahMessageId } from "@/components/leah/LeahChatNavigator";
 import { LeahBillingCard } from "@/components/leah/LeahBillingCard";
-import { LeahWorkPanel, type LeahOutputKind } from "@/components/leah/LeahWorkPanel";
+import { LeahWorkPanel, LeahCreateMenus, type LeahOutputKind } from "@/components/leah/LeahWorkPanel";
 import { LeahSidebar } from "@/components/leah/LeahSidebar";
 import { LeahTokensPopup } from "@/components/leah/LeahTokensPopup";
 import { WorkPanelPortal } from "@/components/WorkPanelPortal";
@@ -494,13 +494,16 @@ ${p.text}`).join("\n\n---\n\n");
   };
 
   return <DashboardLayout>
-    {isAdmin && <WorkPanelPortal><LeahWorkPanel images={panelImages} latestText={latestText} attachmentNames={attachments.map((a) => a.name)} onAttach={attachAnnotation} onCreate={startOutput} onPickFiles={uploadFiles} /></WorkPanelPortal>}
+    {isAdmin && <WorkPanelPortal><LeahWorkPanel images={panelImages} latestText={latestText} attachmentNames={attachments.map((a) => a.name)} onAttach={attachAnnotation} /></WorkPanelPortal>}
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 lg:h-[calc(100dvh-7rem)] lg:flex-row">
     {isAdmin && <LeahSidebar threads={threads} activeId={threadId} onOpen={(id) => void openThread(id)} onNew={newThread} onRename={renameThread} onDelete={deleteThread} onPin={pinThread} onArchive={archiveThread} onShare={shareThread} onDownload={downloadThread} onMode={startMode} onOpenPanel={() => setWorkPanelOpen(true)} />}
     <div className="flex min-w-0 flex-1 flex-col gap-4 lg:min-h-0">
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Sparkles className="h-6 w-6 text-primary" />LEAH</h1>
-        <p className="mt-1 text-sm text-muted-foreground">LEAH orkestrohet nga AI kryesor i Pulse AI për lidhje, skedarë dhe gjenerim të kontrolluar.</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Sparkles className="h-6 w-6 text-primary" />LEAH</h1>
+          <p className="mt-1 text-sm text-muted-foreground">LEAH orkestrohet nga AI kryesor i Pulse AI për lidhje, skedarë dhe gjenerim të kontrolluar.</p>
+        </div>
+        {isAdmin && <LeahCreateMenus onCreate={startOutput} onPickFiles={uploadFiles} />}
       </div>
       {error && /entitlement (is not active|has expired)/i.test(error) && workspace?.id
         ? <LeahBillingCard workspaceId={workspace.id} reason={error} />
