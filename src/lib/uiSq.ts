@@ -792,6 +792,7 @@ export const UI_SQ: Record<string, string> = {
   "Add from library": "Shto nga biblioteka",
   "Web search": "Kërkim në web",
   "Back to results": "Kthehu te rezultatet",
+  "Upload a folder": "Ngarko një dosje",
   "Hide work panel": "Fshih panelin e punës",
   "Show work panel": "Shfaq panelin e punës",
   "Copy": "Kopjo",

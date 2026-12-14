@@ -37,6 +37,7 @@ import {
   ChevronDown,
   ChevronUp,
   Hash,
+  FolderUp,
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -62,6 +63,7 @@ const KnowledgeBase = () => {
   const [selectedSourceId, setSelectedSourceId] = useState<string | undefined>();
   const [expandedSource, setExpandedSource] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
 
   const { data: sources, isLoading: sourcesLoading } = useKnowledgeSources();
   const { data: chunks } = useKnowledgeChunks(selectedSourceId);
@@ -90,11 +92,12 @@ const KnowledgeBase = () => {
     setSearchResults(result.results || []);
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      uploadDocument.mutate(file);
-      e.target.value = "";
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    // Several files, or a whole folder: only the supported text types are sent.
+    const files = Array.from(e.target.files ?? []).filter((f) => /\.(txt|md|csv|json)$/i.test(f.name) && f.size <= 20 * 1024 * 1024);
+    e.target.value = "";
+    for (const file of files) {
+      try { await uploadDocument.mutateAsync(file); } catch { /* the hook already shows the error */ }
     }
   };
 
@@ -325,8 +328,16 @@ const KnowledgeBase = () => {
                     ref={fileInputRef}
                     type="file"
                     accept=".txt,.md,.csv,.json"
+                    multiple
                     className="hidden"
                     onChange={handleFileUpload}
+                  />
+                  <input
+                    ref={folderInputRef}
+                    type="file"
+                    className="hidden"
+                    onChange={handleFileUpload}
+                    {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
                   />
                   <div
                     className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-border p-8 cursor-pointer hover:border-primary/50 transition-colors"
@@ -336,6 +347,9 @@ const KnowledgeBase = () => {
                     <p className="text-sm font-medium text-foreground">{tr("Click to upload")}</p>
                     <p className="text-xs text-muted-foreground mt-1">TXT, MD, CSV, JSON (max 20MB)</p>
                   </div>
+                  <Button type="button" variant="outline" size="sm" onClick={() => folderInputRef.current?.click()}>
+                    <FolderUp className="h-4 w-4 mr-2" /> {tr("Upload a folder")}
+                  </Button>
                   {uploadDocument.isPending && (
                     <div className="flex items-center gap-2 text-sm text-muted-foreground">
                       <Loader2 className="h-4 w-4 animate-spin" />
