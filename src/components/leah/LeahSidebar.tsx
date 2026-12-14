@@ -22,7 +22,7 @@ export function LeahSidebar({ onMode, onOpenPanel, ...list }: Props) {
   const tr = useTr();
   const focusSearch = () => document.getElementById("leah-thread-search")?.focus();
   return (
-    <nav aria-label="LEAH" className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-4 lg:w-60 lg:self-start">
+    <nav aria-label="LEAH" className="flex w-full shrink-0 flex-col gap-4 lg:w-60 lg:overflow-y-auto">
       <div className="space-y-0.5">
         <button type="button" className={item} onClick={list.onNew}><Plus className="h-4 w-4" />{tr("New conversation")}</button>
         <button type="button" className={item} onClick={focusSearch}><Search className="h-4 w-4" />{tr("Search")}</button>

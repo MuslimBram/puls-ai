@@ -356,12 +356,10 @@ const BusinessProfile = () => {
               <CardContent className="space-y-4">
                 <BusinessProfileAiOrbitSelectors
                   tone={form.watch("ai_tone") || "professional"}
-                  language={form.watch("language") || "en"}
                   onToneChange={(value) => form.setValue("ai_tone", value, { shouldDirty: true, shouldValidate: true })}
-                  onLanguageChange={(value) => form.setValue("language", value, { shouldDirty: true, shouldValidate: true })}
                 />
                 <div className="sr-only" aria-live="polite">
-                  AI tone: {form.watch("ai_tone")}. AI language: {form.watch("language")}.
+                  AI tone: {form.watch("ai_tone")}.
                 </div>
               </CardContent>
             </Card>

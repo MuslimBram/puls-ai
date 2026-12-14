@@ -8,7 +8,7 @@ export const leahMessageId = (index: number) => `leah-msg-${index}`;
 
 /** The nearest scrolling ancestor (the dashboard's <main>), or the page itself. */
 function scrollParent(el: HTMLElement | null): HTMLElement | Window {
-  let node = el?.parentElement ?? null;
+  let node: HTMLElement | null = el;
   while (node) {
     const { overflowY } = getComputedStyle(node);
     if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight) return node;
@@ -46,7 +46,8 @@ export function LeahChatNavigator({ items, anchorRef }: { items: Item[]; anchorR
 
   const update = useCallback(() => {
     // The current request: the last one whose top has passed a third of the view.
-    const limit = window.innerHeight / 3;
+    const box = anchorRef.current?.getBoundingClientRect();
+    const limit = box ? box.top + box.height / 3 : window.innerHeight / 3;
     let current = 0;
     items.forEach((item, i) => {
       const el = document.getElementById(leahMessageId(item.index));
@@ -66,7 +67,7 @@ export function LeahChatNavigator({ items, anchorRef }: { items: Item[]; anchorR
       onMouseLeave={() => setOpen(false)}
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
-      className="pointer-events-auto sticky top-28 flex justify-end"
+      className="pointer-events-auto flex justify-end pt-3"
     >
       {/* The dashes: one per request */}
       <ol className="flex max-h-[50vh] flex-col items-end gap-2 overflow-hidden py-2">
