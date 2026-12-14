@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { FileText, FileUp, Globe, LibraryBig, Loader2, Plug, Plus, Presentation, Sheet, LayoutTemplate, AppWindow } from "lucide-react";
+import { AppWindow, ArrowLeft, ExternalLink, FileText, FileUp, Globe, LayoutTemplate, LibraryBig, Loader2, Plug, Plus, Presentation, Sheet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useTr } from "@/lib/uiSq";
+import { PANEL_FRAME_NAME, closePanelPage, openPanelPage, useLayoutPanels } from "@/lib/layoutPanels";
 import { LeahAnnotator } from "@/components/leah/LeahAnnotator";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -48,9 +48,9 @@ export function LeahCreateMenus({ onCreate, onPickFiles }: { onCreate: (kind: Le
           <button type="button" className={trigger} aria-label={tr("Add a source")}><Plus className="h-4 w-4" />{tr("Sources")}</button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuItem asChild><Link to="/leah/plugins"><Plug className="mr-2 h-4 w-4" />{tr("Connect plugins")}</Link></DropdownMenuItem>
+          <DropdownMenuItem onClick={() => openPanelPage("/leah/plugins")}><Plug className="mr-2 h-4 w-4" />{tr("Connect plugins")}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => fileInput.current?.click()}><FileUp className="mr-2 h-4 w-4" />{tr("Add photos and files")}</DropdownMenuItem>
-          <DropdownMenuItem asChild><Link to="/knowledge-base"><LibraryBig className="mr-2 h-4 w-4" />{tr("Add from library")}</Link></DropdownMenuItem>
+          <DropdownMenuItem onClick={() => openPanelPage("/knowledge-base")}><LibraryBig className="mr-2 h-4 w-4" />{tr("Add from library")}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <input
@@ -68,6 +68,7 @@ export function LeahCreateMenus({ onCreate, onPickFiles }: { onCreate: (kind: Le
 /** The right-hand area of LEAH: results (create + the latest ones) and sources. */
 export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach }: Props) {
   const tr = useTr();
+  const { panelPage } = useLayoutPanels();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const selected = images.find((image) => image.id === selectedId) ?? images[images.length - 1] ?? null;
@@ -81,6 +82,18 @@ export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach }:
     });
     return () => { alive = false; };
   }, [selected?.path]);
+
+  if (panelPage) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
+          <button type="button" onClick={closePanelPage} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" />{tr("Back to results")}</button>
+          <a href={panelPage} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"><ExternalLink className="h-3.5 w-3.5" />{tr("Open in a full page")}</a>
+        </div>
+        <iframe key={panelPage} name={PANEL_FRAME_NAME} src={panelPage} title={panelPage} className="min-h-0 w-full flex-1 border-0 bg-background" />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col gap-5 overflow-y-auto p-4">
@@ -112,7 +125,7 @@ export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach }:
         <div className="flex items-center justify-between">
           <h2 className={sectionTitle}>{tr("Sources")}</h2>
         </div>
-        <Link to="/sources?type=website" className="flex items-center gap-2 rounded-md px-1 py-1.5 text-sm hover:bg-muted"><Globe className="h-4 w-4 text-muted-foreground" />{tr("Web search")}</Link>
+        <button type="button" onClick={() => openPanelPage("/sources?type=website")} className="flex w-full items-center gap-2 rounded-md px-1 py-1.5 text-left text-sm hover:bg-muted"><Globe className="h-4 w-4 text-muted-foreground" />{tr("Web search")}</button>
         {attachmentNames.length > 0 && (
           <ul className="space-y-1 text-xs text-muted-foreground" aria-label={tr("Files ready for the next request")}>
             {attachmentNames.map((name, i) => <li key={`${name}-${i}`} className="truncate rounded border px-2 py-1">{name}</li>)}

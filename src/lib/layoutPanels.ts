@@ -8,11 +8,15 @@ import { useEffect, useSyncExternalStore } from "react";
  */
 const MENU_KEY = "pulse.layout.menuHidden";
 const PANEL_KEY = "pulse.layout.workPanelOpen";
+/** Name of the frame that shows a page inside the work panel (the page then hides its own menu and header). */
+export const PANEL_FRAME_NAME = "pulse-work-panel";
 
 export type LayoutPanelsState = {
   menuHidden: boolean;
   panelOpen: boolean;
   panelAvailable: boolean;
+  /** A page (path) shown inside the work panel, next to LEAH. Not remembered between visits. */
+  panelPage: string | null;
 };
 
 function readFlag(key: string): boolean {
@@ -35,12 +39,13 @@ let state: LayoutPanelsState = {
   menuHidden: readFlag(MENU_KEY),
   panelOpen: readFlag(PANEL_KEY),
   panelAvailable: false,
+  panelPage: null,
 };
 const listeners = new Set<() => void>();
 
 function update(patch: Partial<LayoutPanelsState>) {
   const next = { ...state, ...patch };
-  if (next.menuHidden === state.menuHidden && next.panelOpen === state.panelOpen && next.panelAvailable === state.panelAvailable) return;
+  if (next.menuHidden === state.menuHidden && next.panelOpen === state.panelOpen && next.panelAvailable === state.panelAvailable && next.panelPage === state.panelPage) return;
   state = next;
   listeners.forEach((listener) => listener());
 }
@@ -64,6 +69,14 @@ export function setWorkPanelOpen(open: boolean) {
   update({ panelOpen: open });
 }
 
+/** Opens a page of the app inside the work panel (beside LEAH) instead of leaving the chat. */
+export function openPanelPage(path: string) {
+  writeFlag(PANEL_KEY, true);
+  update({ panelOpen: true, panelPage: path });
+}
+
+export function closePanelPage() { update({ panelPage: null }); }
+
 export function toggleMenu() { setMenuHidden(!state.menuHidden); }
 export function toggleWorkPanel() { setWorkPanelOpen(!state.panelOpen); }
 
@@ -76,12 +89,12 @@ export function useRegisterWorkPanel(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     update({ panelAvailable: true });
-    return () => update({ panelAvailable: false });
+    return () => update({ panelAvailable: false, panelPage: null });
   }, [enabled]);
 }
 
 /** Test helper: reload the remembered choices and forget availability. */
 export function resetLayoutPanelsForTests() {
-  state = { menuHidden: readFlag(MENU_KEY), panelOpen: readFlag(PANEL_KEY), panelAvailable: false };
+  state = { menuHidden: readFlag(MENU_KEY), panelOpen: readFlag(PANEL_KEY), panelAvailable: false, panelPage: null };
   listeners.forEach((listener) => listener());
 }

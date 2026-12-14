@@ -7,6 +7,11 @@ const FILES = [
   "src/components/leah/LeahSidebar.tsx",
   "src/components/leah/LeahWorkPanel.tsx",
   "src/components/leah/LeahTokensPopup.tsx",
+  "src/components/leah/LeahThreadList.tsx",
+  "src/components/leah/LeahAnnotator.tsx",
+  "src/components/leah/LeahBillingCard.tsx",
+  "src/components/leah/LeahChatNavigator.tsx",
+  "src/pages/LeahChatRuntime.tsx",
 ];
 
 describe("LEAH side panels speak both languages", () => {
@@ -18,6 +23,17 @@ describe("LEAH side panels speak both languages", () => {
       for (const m of source.matchAll(/label: "([^"]+)"/g)) if (!UI_SQ[m[1]]) missing.push(`${file}: ${m[1]}`);
     }
     expect(missing).toEqual([]);
+  });
+});
+
+describe("LEAH has no text fixed in one language", () => {
+  it("keeps Albanian out of the source, so the English page stays English", () => {
+    const found: string[] = [];
+    for (const file of FILES) {
+      const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((line) => !/^\s*(\/\/|\{?\/\*)/.test(line));
+      code.forEach((line, i) => { if (/[ëçËÇ]/.test(line.replace(/\/\/ .*$/, ""))) found.push(`${file}:${i + 1}: ${line.trim().slice(0, 80)}`); });
+    }
+    expect(found).toEqual([]);
   });
 });
 

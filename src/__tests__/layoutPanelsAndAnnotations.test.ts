@@ -1,10 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  getLayoutPanels, resetLayoutPanelsForTests, setMenuHidden, setWorkPanelOpen, toggleMenu, toggleWorkPanel,
+  closePanelPage, getLayoutPanels, openPanelPage, resetLayoutPanelsForTests, setMenuHidden, setWorkPanelOpen, toggleMenu, toggleWorkPanel,
 } from "../lib/layoutPanels";
 import { canRedo, canUndo, commit, emptyHistory, hitTest, moveShape, redo, undo, type Shape } from "../lib/annotationHistory";
 
 describe("layout panels", () => {
+  it("opens a page inside the work panel and closes it again", () => {
+    expect(getLayoutPanels().panelPage).toBeNull();
+    openPanelPage("/leah/plugins");
+    expect(getLayoutPanels()).toMatchObject({ panelOpen: true, panelPage: "/leah/plugins" });
+    closePanelPage();
+    expect(getLayoutPanels().panelPage).toBeNull();
+    expect(getLayoutPanels().panelOpen).toBe(true);
+  });
+
   beforeEach(() => {
     // An in-memory store, so the test does not depend on the runner's own localStorage.
     const data = new Map<string, string>();

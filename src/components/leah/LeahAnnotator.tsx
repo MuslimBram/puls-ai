@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Loader2, MousePointer2, Pencil, Redo2, Square, Trash2, Type, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useTr } from "@/lib/uiSq";
 import {
   canRedo, canUndo, commit, emptyHistory, hitTest, moveShape, redo, shapeBounds, undo,
   type History, type Point, type Shape,
@@ -19,6 +20,7 @@ type Props = {
 };
 
 export function LeahAnnotator({ src, onAttach }: Props) {
+  const tr = useTr();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const [ready, setReady] = useState(false);
@@ -238,7 +240,7 @@ export function LeahAnnotator({ src, onAttach }: Props) {
     </button>
   );
 
-  if (loadError) return <p className="text-sm text-destructive">Imazhi nuk u hap. Provo sërish.</p>;
+  if (loadError) return <p className="text-sm text-destructive">{tr("The image could not be opened. Try again.")}</p>;
   if (!ready) return <div className="flex h-40 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
 
   return (
@@ -272,32 +274,32 @@ export function LeahAnnotator({ src, onAttach }: Props) {
         )}
       </div>
 
-      <div className="relative flex flex-wrap items-center gap-1 rounded-full border bg-card px-2 py-1 shadow-sm" role="toolbar" aria-label="Veglat e shënimit">
-        {toolButton("select", "Zgjidh dhe lëviz", MousePointer2)}
-        {toolButton("pen", "Laps", Pencil)}
-        {toolButton("rect", "Katror", Square)}
-        {toolButton("text", "Tekst", Type)}
-        <button type="button" onClick={() => setPaletteOpen((o) => !o)} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-muted" aria-label="Ngjyra" aria-expanded={paletteOpen} title="Ngjyra">
+      <div className="relative flex flex-wrap items-center gap-1 rounded-full border bg-card px-2 py-1 shadow-sm" role="toolbar" aria-label={tr("Annotation tools")}>
+        {toolButton("select", tr("Select and move"), MousePointer2)}
+        {toolButton("pen", tr("Pencil"), Pencil)}
+        {toolButton("rect", tr("Square"), Square)}
+        {toolButton("text", tr("Text"), Type)}
+        <button type="button" onClick={() => setPaletteOpen((o) => !o)} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-muted" aria-label={tr("Color")} aria-expanded={paletteOpen} title={tr("Color")}>
           <span className="h-5 w-5 rounded-full border" style={{ background: color }} />
         </button>
         {paletteOpen && (
           <div className="absolute bottom-full left-0 z-10 mb-2 flex gap-1 rounded-full border bg-card p-1.5 shadow-lg">
             {COLORS.map((c) => (
-              <button key={c} type="button" onClick={() => { setColor(c); setPaletteOpen(false); }} className={`h-6 w-6 rounded-full border ${c === color ? "ring-2 ring-primary" : ""}`} style={{ background: c }} aria-label={`Ngjyra ${c}`} />
+              <button key={c} type="button" onClick={() => { setColor(c); setPaletteOpen(false); }} className={`h-6 w-6 rounded-full border ${c === color ? "ring-2 ring-primary" : ""}`} style={{ background: c }} aria-label={`${tr("Color")} ${c}`} />
             ))}
           </div>
         )}
-        <button type="button" onClick={() => setWidthIndex((i) => (i + 1) % WIDTHS.length)} className="flex h-8 w-10 items-center justify-center rounded-full hover:bg-muted" aria-label={`Trashësia ${WIDTHS[widthIndex]}`} title="Trashësia e vijës">
+        <button type="button" onClick={() => setWidthIndex((i) => (i + 1) % WIDTHS.length)} className="flex h-8 w-10 items-center justify-center rounded-full hover:bg-muted" aria-label={`${tr("Thickness")} ${WIDTHS[widthIndex]}`} title={tr("Line thickness")}>
           <span className="w-6 rounded-full bg-foreground" style={{ height: WIDTHS[widthIndex] }} />
         </button>
-        <button type="button" onClick={() => setHistory(undo)} disabled={!canUndo(history)} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-40" aria-label="Zhbëj" title="Zhbëj"><Undo2 className="h-4 w-4" /></button>
-        <button type="button" onClick={() => setHistory(redo)} disabled={!canRedo(history)} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-40" aria-label="Ribëj" title="Ribëj"><Redo2 className="h-4 w-4" /></button>
-        <button type="button" onClick={remove} disabled={history.present.length === 0} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-40" aria-label={selectedId ? "Fshi shenjën e zgjedhur" : "Pastro të gjitha"} title={selectedId ? "Fshi shenjën e zgjedhur" : "Pastro të gjitha"}><Trash2 className="h-4 w-4" /></button>
+        <button type="button" onClick={() => setHistory(undo)} disabled={!canUndo(history)} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-40" aria-label={tr("Undo")} title={tr("Undo")}><Undo2 className="h-4 w-4" /></button>
+        <button type="button" onClick={() => setHistory(redo)} disabled={!canRedo(history)} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-40" aria-label={tr("Redo")} title={tr("Redo")}><Redo2 className="h-4 w-4" /></button>
+        <button type="button" onClick={remove} disabled={history.present.length === 0} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-40" aria-label={selectedId ? tr("Delete the selected mark") : tr("Clear all")} title={selectedId ? tr("Delete the selected mark") : tr("Clear all")}><Trash2 className="h-4 w-4" /></button>
         <Button type="button" size="sm" className="ml-auto h-8 rounded-full" onClick={() => void attach()} disabled={busy || history.present.length === 0}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Shto në bisedë"}
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : tr("Add to chat")}
         </Button>
       </div>
-      {history.present.length === 0 && <p className="text-[11px] text-muted-foreground">Vizato ose shkruaj mbi imazh, pastaj shtoje në bisedë që LEAH ta shohë.</p>}
+      {history.present.length === 0 && <p className="text-[11px] text-muted-foreground">{tr("Draw or write on the image, then add it to the chat so LEAH can see it.")}</p>}
     </div>
   );
 }

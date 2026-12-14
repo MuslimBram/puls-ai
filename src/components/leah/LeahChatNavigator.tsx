@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, Timer } from "lucide-react";
+import { useTr } from "@/lib/uiSq";
 
 // LEAH's own look: the Pulse AI green running into red, with a gold edge.
 const LEAH_GRADIENT = "linear-gradient(135deg, #16a34a 0%, #65a30d 35%, #dc2626 100%)";
@@ -41,6 +42,7 @@ type Item = { index: number; text: string };
  * Place it as the first child of the messages box, which must be `relative`.
  */
 export function LeahChatNavigator({ items, anchorRef }: { items: Item[]; anchorRef: React.RefObject<HTMLElement> }) {
+  const tr = useTr();
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
 
@@ -62,7 +64,7 @@ export function LeahChatNavigator({ items, anchorRef }: { items: Item[]; anchorR
 
   return <div className="pointer-events-none absolute inset-y-0 right-1.5 z-10 hidden w-6 md:block">
     <nav
-      aria-label="Kërkesat në këtë bisedë"
+      aria-label={tr("Requests in this chat")}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
       onFocus={() => setOpen(true)}
@@ -72,7 +74,7 @@ export function LeahChatNavigator({ items, anchorRef }: { items: Item[]; anchorR
       {/* The dashes: one per request */}
       <ol className="flex max-h-[50vh] flex-col items-end gap-2 overflow-hidden py-2">
         {items.map((item, i) => <li key={item.index}>
-          <button type="button" onClick={() => goTo(item.index)} aria-label={`Kërkesa ${i + 1}: ${item.text}`} className="flex h-2 items-center">
+          <button type="button" onClick={() => goTo(item.index)} aria-label={`${tr("Request")} ${i + 1}: ${item.text}`} className="flex h-2 items-center">
             <span className={`block h-[3px] rounded-full transition-all ${i === active ? "w-5" : "w-3 bg-muted-foreground/40 hover:bg-muted-foreground"}`} style={i === active ? { background: LEAH_GRADIENT } : undefined} />
           </button>
         </li>)}
@@ -97,6 +99,7 @@ export function LeahChatNavigator({ items, anchorRef }: { items: Item[]; anchorR
 
 /** On the page: back to the top. It fills up with LEAH's colours as you scroll down. */
 export function LeahScrollUpButton({ anchorRef }: { anchorRef: React.RefObject<HTMLElement> }) {
+  const tr = useTr();
   const [progress, setProgress] = useState(0);
   const [show, setShow] = useState(false);
   const scroller = useScrollOf(anchorRef, (s) => {
@@ -115,7 +118,7 @@ export function LeahScrollUpButton({ anchorRef }: { anchorRef: React.RefObject<H
   return <button
     type="button"
     onClick={goUp}
-    aria-label={`Kthehu në fillim të bisedës (${pct}%)`}
+    aria-label={`${tr("Back to the start of the chat")} (${pct}%)`}
     title={`${pct}%`}
     className="fixed bottom-24 right-4 z-40 overflow-hidden rounded-xl border border-border/60 border-b-4 border-b-yellow-400 bg-background/90 shadow-lg backdrop-blur transition-transform hover:-translate-y-0.5"
   >

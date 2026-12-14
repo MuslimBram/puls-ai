@@ -37,7 +37,7 @@ export const GlobalFooter = () => {
   return (
     <footer
       className={cn(
-        "mt-auto border-t border-border/60 bg-background/80 px-4 py-8 backdrop-blur-sm sm:px-6 lg:px-8",
+        "mt-auto border-t border-border/60 bg-background/80 px-4 py-5 backdrop-blur-sm sm:px-6 lg:px-8",
         "text-sm text-muted-foreground",
       )}
     >
@@ -99,7 +99,7 @@ export const GlobalFooter = () => {
           </nav>
         </div>
 
-        <div className="mt-6 border-t border-border/50 pt-4 text-xs">
+        <div className="mt-4 border-t border-border/50 pt-3 text-center text-xs">
           © {currentYear} Pulse AI. {t("footer.rightsReserved")}
         </div>
       </div>
