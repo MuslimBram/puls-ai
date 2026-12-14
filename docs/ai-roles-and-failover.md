@@ -4,10 +4,10 @@ Pulse AI runs four kinds of AI. Each has its own role and must not take over ano
 
 | AI | Role | Where it runs |
 | --- | --- | --- |
-| AI Help | Helps visitors of Pulse AI itself (the floating help bot). | `ai-help-bot` |
-| Business AI | Answers each business's own visitors in comments and DMs. Uses only that business's knowledge (always filtered by workspace/business), in a human, personal tone. | `inbound-ai-reply`, `dedicated-ai-reply`, `generate-reply` |
-| Scanner AI | Reads a business's sites and sources and builds its knowledge: contacts, social links, history, services, products, location, how it works, goals, competitors. | `business-scan-extract`, the AI Scanner tick |
-| LEAH | The user's own assistant for creating text, images, video, voice and connected work. | `leah-chat` |
+| AI Help | Answers visitors' questions about Pulse AI itself, with the matching link. It is the assistant of Pulse AI, not of a shop that uses Pulse AI. | `ai-help-bot` |
+| Business AI | Replies to a business's customers on its behalf. For inbound messages (WhatsApp, Telegram, email, website chat, Messenger) it uses that business's own knowledge, and respects the agent settings and the contact's consent (STOP opts out). Manual replies are written from the Inbox. Replying to public comments on posts is **not** implemented in `inbound-ai-reply` today. | `inbound-ai-reply`, `dedicated-ai-reply`, `generate-reply` |
+| Scanner AI | Analyzes for the business; never replies to customers. Scans the added sources and configured competitors and produces recommendations, including what, where and when to post. A suggestion is stored as pending in `ai_suggested_actions`; the scanner itself never publishes (a person approves it through `ai-action-approve`). | `business-scan-extract`, `generate-ai-suggestions` (scanner) |
+| LEAH | Generates text, photos, video and voice, and creates pages, documents, presentations, spreadsheets and sites. | `leah-chat` |
 
 ## Rule 1 — Failover: when one AI stops, the next continues
 
