@@ -8,8 +8,8 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { TrialCountdown } from "@/components/TrialCountdown";
 import { SoftphoneWidget } from "@/components/telephony/SoftphoneWidget";
 import { AgentStatusBar } from "@/components/telephony/AgentStatusBar";
-import { Menu, ArrowLeft, ArrowRight, Home, PanelLeftOpen, PanelRight, RotateCw } from "lucide-react";
-import { setMenuHidden, toggleWorkPanel, useLayoutPanels } from "@/lib/layoutPanels";
+import { Menu, ArrowLeft, ArrowRight, Home, PanelLeftOpen, RotateCw } from "lucide-react";
+import { setMenuHidden, useLayoutPanels } from "@/lib/layoutPanels";
 import { getNavGroupsForRoles } from "./nav-config";
 import { getNavLabel } from "./nav-labels";
 
@@ -28,7 +28,7 @@ export const DashboardHeader = ({
   const language = i18n.resolvedLanguage ?? i18n.language;
   const isSq = language.startsWith("sq");
   const navigate = useNavigate();
-  const { menuHidden, panelAvailable, panelOpen } = useLayoutPanels();
+  const { menuHidden } = useLayoutPanels();
 
   const allNavFlat = getNavGroupsForRoles(roles).flatMap((group) => group.items);
   const matchingItems = allNavFlat
@@ -136,19 +136,6 @@ export const DashboardHeader = ({
         <TrialCountdown />
         <SoftphoneWidget />
         <NotificationBell />
-        {panelAvailable && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className={`h-7 w-7 ${panelOpen ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
-            onClick={toggleWorkPanel}
-            aria-label={panelOpen ? (isSq ? "Fshih panelin e punës" : "Hide work panel") : (isSq ? "Shfaq panelin e punës" : "Show work panel")}
-            aria-pressed={panelOpen}
-            title={panelOpen ? (isSq ? "Fshih panelin e punës" : "Hide work panel") : (isSq ? "Shfaq panelin e punës" : "Show work panel")}
-          >
-            <PanelRight className="h-4 w-4" />
-          </Button>
-        )}
       </div>
     </header>
   );
