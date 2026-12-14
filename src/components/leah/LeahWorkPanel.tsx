@@ -14,10 +14,6 @@ type Props = {
   latestText: string | null;
   attachmentNames: string[];
   onAttach: (file: File) => Promise<void> | void;
-  /** Starts a chat request for a new result (page, document, ...). */
-  onCreate: (kind: LeahOutputKind) => void;
-  /** Files picked as sources for the next request. */
-  onPickFiles: (files: File[]) => Promise<void> | void;
 };
 
 const OUTPUTS: { kind: LeahOutputKind; label: string; icon: typeof FileText }[] = [
@@ -29,14 +25,51 @@ const OUTPUTS: { kind: LeahOutputKind; label: string; icon: typeof FileText }[] 
 ];
 
 const sectionTitle = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
-const menuButton = "flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground";
+
+/** The two "+" menus (create a result, add a source). They sit in the top row of the LEAH page. */
+export function LeahCreateMenus({ onCreate, onPickFiles }: { onCreate: (kind: LeahOutputKind) => void; onPickFiles: (files: File[]) => void | Promise<void> }) {
+  const tr = useTr();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const trigger = "inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground";
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" className={trigger} aria-label={tr("Create a result")}><Plus className="h-4 w-4" />{tr("Results")}</button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          {OUTPUTS.map(({ kind, label, icon: Icon }) => (
+            <DropdownMenuItem key={kind} onClick={() => onCreate(kind)}><Icon className="mr-2 h-4 w-4" />{tr(label)}</DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" className={trigger} aria-label={tr("Add a source")}><Plus className="h-4 w-4" />{tr("Sources")}</button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuItem asChild><Link to="/leah/plugins"><Plug className="mr-2 h-4 w-4" />{tr("Connect plugins")}</Link></DropdownMenuItem>
+          <DropdownMenuItem onClick={() => fileInput.current?.click()}><FileUp className="mr-2 h-4 w-4" />{tr("Add photos and files")}</DropdownMenuItem>
+          <DropdownMenuItem asChild><Link to="/knowledge-base"><LibraryBig className="mr-2 h-4 w-4" />{tr("Add from library")}</Link></DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        accept=".pdf,.txt,.md,.json,image/png,image/jpeg,image/webp"
+        className="sr-only"
+        onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; void onPickFiles(files); }}
+      />
+    </div>
+  );
+}
 
 /** The right-hand area of LEAH: results (create + the latest ones) and sources. */
-export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, onCreate, onPickFiles }: Props) {
+export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach }: Props) {
   const tr = useTr();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   const selected = images.find((image) => image.id === selectedId) ?? images[images.length - 1] ?? null;
 
   useEffect(() => {
@@ -54,16 +87,6 @@ export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, o
       <section className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className={sectionTitle}>{tr("Results")}</h2>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" className={menuButton} aria-label={tr("Create a result")}><Plus className="h-4 w-4" /></button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              {OUTPUTS.map(({ kind, label, icon: Icon }) => (
-                <DropdownMenuItem key={kind} onClick={() => onCreate(kind)}><Icon className="mr-2 h-4 w-4" />{tr(label)}</DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
         {images.length > 1 && (
           <div className="flex gap-2 overflow-x-auto pb-1" role="listbox" aria-label={tr("Generated images")}>
@@ -88,24 +111,6 @@ export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, o
       <section className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className={sectionTitle}>{tr("Sources")}</h2>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" className={menuButton} aria-label={tr("Add a source")}><Plus className="h-4 w-4" /></button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuItem asChild><Link to="/leah/plugins"><Plug className="mr-2 h-4 w-4" />{tr("Connect plugins")}</Link></DropdownMenuItem>
-              <DropdownMenuItem onClick={() => fileInput.current?.click()}><FileUp className="mr-2 h-4 w-4" />{tr("Add photos and files")}</DropdownMenuItem>
-              <DropdownMenuItem asChild><Link to="/knowledge-base"><LibraryBig className="mr-2 h-4 w-4" />{tr("Add from library")}</Link></DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            accept=".pdf,.txt,.md,.json,image/png,image/jpeg,image/webp"
-            className="sr-only"
-            onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; void onPickFiles(files); }}
-          />
         </div>
         <Link to="/sources?type=website" className="flex items-center gap-2 rounded-md px-1 py-1.5 text-sm hover:bg-muted"><Globe className="h-4 w-4 text-muted-foreground" />{tr("Web search")}</Link>
         {attachmentNames.length > 0 && (
