@@ -10,6 +10,7 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useTwilioDevice } from "./telephony/useTwilioDevice";
 import { useAgentState, useActiveCalls, useCallQueues, useTelephonyRealtime } from "./telephony/useTelephonyQueries";
 import { useCallActions } from "./telephony/useCallActions";
+import { useSoftphoneLine } from "./telephony/useSoftphoneLine";
 
 // Re-export types for consumers
 export type { ActiveCall, AgentTelephonyState, CallQueue, TelephonyStatus, CallStatus } from "./telephony/types";
@@ -21,22 +22,26 @@ export const useTelephony = () => {
   const [isMuted, setIsMuted] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Check VoIP provider config
-  const voipConfigQuery = useQuery({
-    queryKey: ["voip-config", workspace?.id],
+  // Every enabled VoIP line of the workspace; the person picks which one makes the call.
+  const voipLinesQuery = useQuery({
+    queryKey: ["voip-lines", workspace?.id],
     queryFn: async () => {
       const { data } = await supabase
-        .from("channels").select("id, settings")
+        .from("channels").select("id, channel_name, settings")
         .eq("workspace_id", workspace!.id).eq("channel_type", "voip").eq("is_enabled", true)
-        .order("created_at", { ascending: true }).limit(1)
-        .maybeSingle();
-      return data;
+        .order("created_at", { ascending: true });
+      return data ?? [];
     },
     enabled: !!workspace,
   });
 
-  const hasRealProvider = !!voipConfigQuery.data?.settings;
-  const hasWebRtcCredentials = !!((voipConfigQuery.data?.settings as Record<string, string>)?.api_key_sid);
+  const voipLines = voipLinesQuery.data ?? [];
+  const { selectedLineId, selectLine } = useSoftphoneLine(workspace?.id);
+  // The saved choice if that line still exists, otherwise the oldest enabled line.
+  const activeLine = voipLines.find((l) => l.id === selectedLineId) ?? voipLines[0] ?? null;
+
+  const hasRealProvider = !!activeLine?.settings;
+  const hasWebRtcCredentials = !!((activeLine?.settings as Record<string, string> | null)?.api_key_sid);
 
   // Sub-modules
   const { deviceReady, twilioDevice } = useTwilioDevice(hasWebRtcCredentials, workspace?.id, user?.id);
@@ -58,6 +63,7 @@ export const useTelephony = () => {
     deviceReady,
     twilioDevice,
     setIsMuted,
+    activeLine?.id ?? null,
   );
 
   // Call timer
@@ -87,6 +93,9 @@ export const useTelephony = () => {
     formatTimer,
     hasRealProvider,
     hasWebRtcCredentials,
+    voipLines,
+    activeLineId: activeLine?.id ?? null,
+    selectLine,
     deviceReady,
     isMuted,
     toggleMute,
