@@ -11,6 +11,7 @@ const FILES = [
   "src/components/leah/LeahAnnotator.tsx",
   "src/components/leah/LeahBillingCard.tsx",
   "src/components/leah/LeahChatNavigator.tsx",
+  "src/components/leah/LeahSelectionBar.tsx",
   "src/pages/LeahChatRuntime.tsx",
 ];
 

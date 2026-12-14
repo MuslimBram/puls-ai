@@ -14,6 +14,8 @@ import { type LeahThread } from "@/components/leah/LeahThreadList";
 import { toast } from "@/components/ui/sonner";
 import { LeahChatNavigator, LeahWorkingIndicator, LeahScrollUpButton, formatDuration, leahMessageId } from "@/components/leah/LeahChatNavigator";
 import { LeahBillingCard } from "@/components/leah/LeahBillingCard";
+import { LeahSelectionBar, type SelectionAction } from "@/components/leah/LeahSelectionBar";
+import { detectMediaIntent } from "@/lib/leahIntent";
 import { LeahWorkPanel, LeahCreateMenus, type LeahOutputKind } from "@/components/leah/LeahWorkPanel";
 import { LeahSidebar } from "@/components/leah/LeahSidebar";
 import { LeahTokensPopup } from "@/components/leah/LeahTokensPopup";
@@ -376,10 +378,11 @@ ${p.text}`).join("\n\n---\n\n");
     setInput("");
     setLoading(true);
     setError(null);
-    if (mode !== "text") {
+    const mediaKind = mode !== "text" ? mode : attachments.length === 0 ? detectMediaIntent(text) : null;
+    if (mediaKind) {
       try {
         const { data, error: invokeError } = await supabase.functions.invoke<MediaJob & { error?: string; thread_id?: string }>("leah-chat", {
-          body: { action: "media", media: { kind: mode, prompt: text }, thread_id: threadId ?? undefined },
+          body: { action: "media", media: { kind: mediaKind, prompt: text }, thread_id: threadId ?? undefined },
           headers: { "X-Leah-Session": session },
         });
         if (invokeError) throw new Error(await functionError(invokeError, "LEAH generation failed"));
@@ -413,6 +416,15 @@ ${p.text}`).join("\n\n---\n\n");
     } finally {
       setLoading(false);
     }
+  };
+
+  // Text selected in the chat: quote it into the box, or ask about it.
+  const onSelectionAction = (action: SelectionAction, text: string) => {
+    const quote = text.replace(/\s+/g, " ").slice(0, 600);
+    const quoted = `> ${quote}\n\n`;
+    setMode("text");
+    setInput(action === "reply" ? quoted : action === "comment" ? `${quoted}${tr("Comment:")} ` : `${tr("Explain more about:")} «${quote}»`);
+    window.setTimeout(() => textareaRef.current?.focus(), 0);
   };
 
   // A reply is either LEAH's answer or a request to confirm an action that may
@@ -521,6 +533,7 @@ ${p.text}`).join("\n\n---\n\n");
       </Card>}
       {!initializing && !isAdmin && <Card><CardHeader><CardTitle className="flex items-center gap-2"><Lock className="h-5 w-5" />{tr("LEAH is locked")}</CardTitle></CardHeader><CardContent className="text-sm text-muted-foreground">{tr("For regular users, LEAH will open only with an active paid plan. Rules and price will be set later. Admins and the Owner have free access.")}</CardContent></Card>}
       {isAdmin && <LeahScrollUpButton anchorRef={msgsRef} />}
+      {isAdmin && <LeahSelectionBar containerRef={msgsRef} onAction={onSelectionAction} />}
       {isAdmin && <Card ref={chatRef} className="flex min-h-[60vh] flex-col lg:min-h-0 lg:flex-1"><CardHeader className="border-b"><CardTitle className="flex items-center gap-2"><Bot className="h-5 w-5" />LEAH Chat</CardTitle><p className="text-xs text-muted-foreground">{tr("You write the request. Pulse AI picks the provider and the model behind the scenes.")}</p></CardHeader><CardContent className="flex min-h-0 flex-1 flex-col gap-4 p-4"><div className="relative flex min-h-0 flex-1 flex-col rounded-lg border bg-muted/20"><LeahChatNavigator anchorRef={msgsRef} items={messages.flatMap((m, i) => m.role === "user" && m.content.trim() ? [{ index: i, text: m.content.replace(/\s+/g, " ").slice(0, 120) }] : [])} /><div ref={msgsRef} className="max-h-[60vh] flex-1 space-y-4 overflow-y-auto p-4 md:pr-10 lg:max-h-none">{messages.length === 0 && <div className="flex h-full min-h-40 items-center justify-center text-center text-sm text-muted-foreground">{tr("Write what you want LEAH to generate.")}</div>}{messages.map((message, index) => <div key={`${message.role}-${index}`} id={leahMessageId(index)} className={`flex scroll-mt-4 ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm ${message.role === "user" ? "bg-primary text-primary-foreground" : "border bg-card"}`}>{message.media ? <MediaResult job={message.media} /> : message.content}{message.tools && message.tools.length > 0 && <div className="mt-2 border-t pt-2 text-[11px] text-muted-foreground">{message.tools.map((t, i) => <div key={i} className="flex items-center gap-1"><Plug className="h-3 w-3" />{t.connector} · {t.tool} · {t.status === "succeeded" ? tr("done") : t.status === "rejected" ? tr("rejected") : tr("failed")}</div>)}</div>}{message.role === "assistant" && message.tokens && <div className="mt-2 text-[10px] text-muted-foreground">{message.tokens.total.toLocaleString()} {tr("tokens")}</div>}</div></div>)}{pending && <div className="rounded-xl border border-amber-600/50 bg-amber-500/10 p-4 text-sm">
                 <p className="flex items-center gap-2 font-medium"><ShieldAlert className="h-4 w-4 text-amber-500" />{tr("LEAH asks permission for an action")}</p>
                 <p className="mt-1 text-xs text-muted-foreground">{tr("This action may change or delete data in the plugin")} „{pending.connector_name}”. {tr("It will not run without your approval.")}</p>

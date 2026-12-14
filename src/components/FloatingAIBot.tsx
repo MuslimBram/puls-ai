@@ -1,3 +1,4 @@
+import { BotEyes } from "@/components/BotEyes";
 import { useState, useRef, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -212,7 +213,7 @@ const FloatingAIBotPanel = () => {
         className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/25 transition-transform hover:scale-105 active:scale-95 animate-bounce-gentle"
         aria-label={isPublicVisitor ? t("homepage.aiSection.primaryCta") : "AI Help"}
       >
-        <Bot className="h-5 w-5" />
+        <BotEyes className="h-7 w-7" />
       </button>
     );
   }
