@@ -28,7 +28,7 @@ const MAX_REPLY_TOKENS = 400;
 const MAX_INBOUND_CHARS = 4000;
 const DEFAULT_DRAIN_LIMIT = 5;
 
-const SUPPORTED_CHANNELS = new Set(["whatsapp", "telegram", "email", "website_chat", "facebook"]);
+const SUPPORTED_CHANNELS = new Set(["whatsapp", "telegram", "email", "website_chat", "facebook", "instagram"]);
 
 // ── AI consent (WhatsApp, Telegram, Messenger) ──────────────────────────────
 // The first AI reply to a contact carries the question below with Po/Jo
@@ -192,8 +192,8 @@ function resolveRecipient(msg: InboxMessage): { ok: true; to: string } | { ok: f
     return { ok: true, to };
   }
 
-  if (msg.channel_type === "facebook") {
-    // Messenger: the page-scoped id (PSID) of the sender, stored by meta-webhook.
+  if (msg.channel_type === "facebook" || msg.channel_type === "instagram") {
+    // Messenger / Instagram: the scoped id of the sender, stored by meta-webhook.
     const psid = typeof meta.sender_id === "string" ? meta.sender_id.trim() : "";
     const to = psid || identifier;
     if (!to) return { ok: false, reason: "messenger_recipient_missing" };
@@ -216,6 +216,7 @@ function resolveRecipient(msg: InboxMessage): { ok: true; to: string } | { ok: f
 
 // ── Business data ───────────────────────────────────────────────────────────
 const MAX_CATALOG_ITEMS = 30;
+const MAX_FACT_ITEMS = 25;
 
 function stockLabel(data: Record<string, unknown>): string {
   const qty = data.stock_quantity ?? data.stock;
@@ -224,6 +225,26 @@ function stockLabel(data: Record<string, unknown>): string {
   if (status === "instock") return "in stock";
   if (status === "outofstock") return "out of stock";
   return status ? `stock: ${status}` : "";
+}
+
+// Facts about this business that are not products: contacts, links, history,
+// location, how it works, goals. Always filtered by workspace_id, so one
+// business never sees another business's facts.
+async function loadBusinessFacts(sb: SupabaseClient, workspaceId: string): Promise<string[]> {
+  const { data, error } = await sb
+    .from("business_knowledge_items")
+    .select("item_type, title, summary, canonical_url")
+    .eq("workspace_id", workspaceId)
+    .eq("is_current", true)
+    .in("item_type", ["business_identity", "business_fact", "contact", "link"])
+    .order("confidence", { ascending: false })
+    .limit(MAX_FACT_ITEMS);
+  if (error || !data) return [];
+  return data.map((row) => {
+    const summary = String(row.summary ?? "").replace(/\s+/g, " ").slice(0, 240);
+    const url = row.canonical_url ? ` (${row.canonical_url})` : "";
+    return `- [${row.item_type}] ${row.title ?? "untitled"}${summary ? ` — ${summary}` : ""}${url}`;
+  });
 }
 
 async function loadCatalog(sb: SupabaseClient, workspaceId: string): Promise<string[]> {
@@ -283,6 +304,42 @@ async function loadVisitorContext(sb: SupabaseClient, workspaceId: string, msg: 
   return out;
 }
 
+// ── Public comments (Facebook / Instagram) ─────────────────────────
+type CommentMode = "public" | "dm" | "both";
+
+/** The comment a message came from, with the mode the business chose; null for a normal message. */
+function commentOf(msg: InboxMessage): { comment_id: string; post_id: string; mode: CommentMode } | null {
+  const meta = (msg.metadata ?? {}) as Record<string, unknown>;
+  if (meta.kind !== "comment" || typeof meta.comment_id !== "string" || !meta.comment_id) return null;
+  const mode = (meta.__mode as CommentMode | undefined) ?? "dm";
+  return { comment_id: meta.comment_id, post_id: typeof meta.post_id === "string" ? meta.post_id : "", mode };
+}
+
+/**
+ * What the business allowed for comments: "off" (default), "public", "dm" or "both",
+ * set in ai_agent_configs.enabled_agents.comment_replies. Off means no comment is answered.
+ */
+async function commentModeFor(sb: SupabaseClient, workspaceId: string): Promise<"off" | CommentMode> {
+  const { data } = await sb.from("ai_agent_configs").select("enabled_agents").eq("workspace_id", workspaceId).maybeSingle();
+  const agents = ((data as { enabled_agents?: unknown } | null)?.enabled_agents ?? {}) as Record<string, unknown>;
+  const v = agents.comment_replies;
+  return v === "public" || v === "dm" || v === "both" ? v : "off";
+}
+
+/** Split the model's JSON answer into the public and private texts; plain text becomes the private one. */
+function parseCommentReply(raw: string, mode: CommentMode): { publicText: string; dmText: string } {
+  const cleaned = raw.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  try {
+    const o = JSON.parse(cleaned) as Record<string, unknown>;
+    const publicText = typeof o.public === "string" ? o.public.trim() : "";
+    const dmText = typeof o.dm === "string" ? o.dm.trim() : "";
+    if (publicText || dmText) return { publicText, dmText };
+  } catch {
+    // fall through: the model answered in plain text
+  }
+  return mode === "public" ? { publicText: cleaned, dmText: "" } : { publicText: "", dmText: cleaned };
+}
+
 // ── Prompt assembly ─────────────────────────────────────────────────────────
 async function buildPrompt(
   sb: SupabaseClient,
@@ -295,7 +352,7 @@ async function buildPrompt(
       .eq("workspace_id", job.workspace_id)
       .maybeSingle(),
     sb.from("business_profiles")
-      .select("business_name, industry, main_services, short_description, target_audience, ai_tone, language")
+      .select("business_name, industry, main_services, short_description, target_audience, ai_tone, language, mission_values, maps_url, contact_email, social_links")
       .eq("workspace_id", job.workspace_id)
       .order("created_at", { ascending: true })
       .limit(1)
@@ -314,6 +371,15 @@ async function buildPrompt(
   if (business?.main_services) lines.push(`Services: ${business.main_services}`);
   if (business?.short_description) lines.push(`About: ${business.short_description}`);
   if (business?.target_audience) lines.push(`Audience: ${business.target_audience}`);
+  if (business?.mission_values) lines.push(`Mission and values: ${business.mission_values}`);
+  if (business?.maps_url) lines.push(`Location: ${business.maps_url}`);
+  if (business?.contact_email) lines.push(`Contact email: ${business.contact_email}`);
+  if (business?.social_links && typeof business.social_links === "object") {
+    const links = Object.entries(business.social_links as Record<string, unknown>)
+      .filter(([, v]) => typeof v === "string" && v)
+      .map(([k, v]) => `${k}: ${v}`);
+    if (links.length > 0) lines.push(`Social links: ${links.join("; ")}`);
+  }
   if (agent?.business_description) lines.push(`Description: ${agent.business_description}`);
   if (agent?.business_hours) lines.push(`Business hours: ${JSON.stringify(agent.business_hours)}`);
   if (agent?.custom_instructions) lines.push(`\nSPECIAL INSTRUCTIONS:\n${agent.custom_instructions}`);
@@ -321,6 +387,10 @@ async function buildPrompt(
   // This business's own catalog: products (with stock), services and FAQs.
   const catalog = await loadCatalog(sb, job.workspace_id);
   if (catalog.length > 0) lines.push("", "CATALOG (this business only):", ...catalog);
+
+  // Contacts, links, history, location and how this business works.
+  const facts = await loadBusinessFacts(sb, job.workspace_id);
+  if (facts.length > 0) lines.push("", "ABOUT THIS BUSINESS (facts, this business only):", ...facts);
 
   // What this visitor did before, so the reply fits them.
   const visitor = await loadVisitorContext(sb, job.workspace_id, msg);
@@ -334,9 +404,23 @@ async function buildPrompt(
     "- Prices and stock only as written in the catalog; if an item shows no stock, say you will check.",
     "- Use what you know about the customer to suggest what fits them, but never say you tracked their visits.",
     "- If you do not know, say so plainly and offer to have a colleague follow up.",
+    "- Sound like a person: warm, natural, no stock phrases. Address the customer by name when you know it and answer what they actually asked.",
+    "- Never mention or compare with any other business. Contact details, links and location only as written above.",
     "- Keep it to 2-4 sentences and end with a clear next step.",
     "- Write the reply text only. No preamble, no quoting, no signature block.",
   );
+
+  const commentMeta = commentOf(msg);
+  if (commentMeta) {
+    lines.push(
+      "",
+      "THIS IS A PUBLIC COMMENT under one of the business's posts, not a private chat.",
+      "- Never put private details (phone numbers of staff, personal data, order details) in the public reply.",
+      "- The public reply is 1-2 short sentences, friendly, and invites the person to the private message for details when that helps.",
+      "- The private message is the fuller answer (2-4 sentences) with a clear next step.",
+      `Answer with JSON only, no other text: {"public":"...","dm":"..."} (${commentMeta.mode === "public" ? "fill only public" : commentMeta.mode === "dm" ? "fill only dm" : "fill both"}; use an empty string for the other).`,
+    );
+  }
 
   // Thread history gives multi-turn continuity; without a thread we answer the
   // single message rather than guessing at siblings.
@@ -378,6 +462,7 @@ async function dispatchOutbound(
   to: string,
   replyText: string,
   askConsent = false,
+  comment: { comment_id: string; mode: CommentMode; publicText: string } | null = null,
 ): Promise<SendResult> {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const internalSecret = Deno.env.get("INTERNAL_WEBHOOK_SECRET") ?? "";
@@ -413,6 +498,7 @@ async function dispatchOutbound(
     telegram: "send-telegram",
     email: "send-email",
     facebook: "send-meta-message",
+    instagram: "send-meta-message",
   };
   const fn = target[msg.channel_type];
   if (!fn) return { ok: false, error: "channel_type_unsupported" };
@@ -445,9 +531,12 @@ async function dispatchOutbound(
       sendBody.consent_question = true;
       sendBody.reply_keyboard = [["Po", "Jo"]];
     }
-  } else if (msg.channel_type === "facebook") {
-    sendBody.channel = "facebook";
+  } else if (msg.channel_type === "facebook" || msg.channel_type === "instagram") {
+    sendBody.channel = msg.channel_type;
     sendBody.recipient_id = to;
+    if (comment) {
+      sendBody.comment = { comment_id: comment.comment_id, mode: comment.mode, public_message: comment.publicText };
+    }
     sendBody.message = askConsent ? `${replyText}\n\n${CONSENT_QUESTION}` : replyText;
     if (askConsent) {
       sendBody.consent_question = true;
@@ -674,8 +763,20 @@ async function processJob(sb: SupabaseClient, job: Job): Promise<string> {
     return "skipped";
   }
 
+  // A public comment is answered only when the business turned that on.
+  const commentRef = commentOf(inbound);
+  if (commentRef) {
+    const allowed = await commentModeFor(sb, job.workspace_id);
+    if (allowed === "off") {
+      await completeJob(sb, job, { kind: "skipped", reason: "comment_replies_off" });
+      return "skipped";
+    }
+    commentRef.mode = allowed;
+    (inbound.metadata as Record<string, unknown>).__mode = allowed;
+  }
+
   let askConsent = false;
-  if (CONSENT_CHANNELS.has(inbound.channel_type)) {
+  if (!commentRef && CONSENT_CHANNELS.has(inbound.channel_type)) {
     const gate = await consentGate(sb, job, inbound, text);
     if (gate.kind === "error") {
       await completeJob(sb, job, { kind: "retry", error: gate.error });
@@ -718,7 +819,22 @@ async function processJob(sb: SupabaseClient, job: Job): Promise<string> {
     return "retry";
   }
 
-  const sent = await dispatchOutbound(sb, job, inbound, recipient.to, replyText, askConsent);
+  let finalText = replyText;
+  let commentSend: { comment_id: string; mode: CommentMode; publicText: string } | null = null;
+  if (commentRef) {
+    const parts = parseCommentReply(replyText, commentRef.mode);
+    // Each mode needs the text it will send; nothing is sent in a mode the business did not choose.
+    const dmText = commentRef.mode === "public" ? "" : (parts.dmText || parts.publicText);
+    const publicText = commentRef.mode === "dm" ? "" : (parts.publicText || parts.dmText);
+    if (!dmText && !publicText) {
+      await completeJob(sb, job, { kind: "retry", error: "ai_empty_comment_reply", usageRequestId: reply.requestId });
+      return "retry";
+    }
+    finalText = dmText || publicText;
+    commentSend = { comment_id: commentRef.comment_id, mode: commentRef.mode, publicText: publicText || dmText };
+  }
+
+  const sent = await dispatchOutbound(sb, job, inbound, recipient.to, finalText, askConsent, commentSend);
   if (!sent.ok) {
     await completeJob(sb, job, { kind: "retry", error: sent.error, usageRequestId: reply.requestId });
     return "retry";
@@ -726,7 +842,7 @@ async function processJob(sb: SupabaseClient, job: Job): Promise<string> {
 
   // Audit linkage: inbox_message -> workspace -> ai_usage_request -> outbound.
   await sb.from("inbox_messages").update({
-    ai_summary: replyText.slice(0, 500),
+    ai_summary: finalText.slice(0, 500),
     first_response_at: new Date().toISOString(),
   }).eq("id", inbound.id).is("first_response_at", null);
 

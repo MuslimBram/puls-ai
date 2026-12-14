@@ -68,10 +68,10 @@ serve(async (req) => {
 
     // ── Trusted internal orchestration route (AI replies, Messenger only) ────
     if (isInternalDispatchRequest(req)) {
-      if (channel !== "facebook") {
-        return json(req, { error: "Internal dispatch supports only facebook", code: "CHANNEL_UNSUPPORTED" }, 400);
+      if (channel !== "facebook" && channel !== "instagram") {
+        return json(req, { error: "Internal dispatch supports only facebook and instagram", code: "CHANNEL_UNSUPPORTED" }, 400);
       }
-      const resolved = await resolveInternalDispatch(supabase, req, body, "facebook");
+      const resolved = await resolveInternalDispatch(supabase, req, body, channel);
       if ("fail" in resolved) {
         return new Response(resolved.fail.body, {
           status: resolved.fail.status,
@@ -153,18 +153,64 @@ serve(async (req) => {
 
     const graphVersion = Deno.env.get("META_GRAPH_VERSION") || "v23.0";
     const endpointId = channel === "facebook" ? (pageId || "me") : "me";
-    const apiUrl = `https://graph.facebook.com/${graphVersion}/${endpointId}/messages`;
-    const res = await fetch(apiUrl, {
+    const graphBase = `https://graph.facebook.com/${graphVersion}`;
+    const apiUrl = `${graphBase}/${endpointId}/messages`;
+    const authHeaders = { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" };
+
+    // Reply to a public comment: a private message to the commenter, a public
+    // reply under the comment, or both. Only the trusted internal route may do it.
+    const commentReq = internalCtx ? asRecord(body.comment) : {};
+    const commentId = typeof commentReq.comment_id === "string" ? commentReq.comment_id.trim() : "";
+    const commentMode = ["dm", "public", "both"].includes(String(commentReq.mode)) ? String(commentReq.mode) : "dm";
+    const publicText = typeof commentReq.public_message === "string" && commentReq.public_message.trim()
+      ? commentReq.public_message.trim().slice(0, 1000)
+      : String(message);
+    const publicUrl = `${graphBase}/${encodeURIComponent(commentId)}/${channel === "instagram" ? "replies" : "comments"}`;
+    const sendPublic = () => fetch(publicUrl, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(messagePayload),
+      headers: authHeaders,
+      body: JSON.stringify({ message: publicText }),
     });
+    let commentOutcome: Record<string, unknown> | null = null;
+
+    let res: Response;
+    if (commentId && commentMode === "public") {
+      res = await sendPublic();
+    } else {
+      if (commentId) {
+        // A private reply is addressed to the comment itself (one per comment, within 7 days).
+        messagePayload.recipient = { comment_id: commentId };
+        delete messagePayload.messaging_type;
+      }
+      res = await fetch(apiUrl, { method: "POST", headers: authHeaders, body: JSON.stringify(messagePayload) });
+    }
 
     providerStatus = res.status;
-    const data = await res.json().catch(() => ({})) as Record<string, any>;
+    let data = await res.json().catch(() => ({})) as Record<string, any>;
+    if (commentId) commentOutcome = { comment_id: commentId, mode: commentMode };
+
+    if (!res.ok && commentId && commentMode === "both") {
+      // The private reply can be refused (window closed, already replied). The
+      // public reply still answers the person, so try it before giving up.
+      console.error(`[SEND-META] ${channel} private reply failed`, { status: res.status, code: data?.error?.code });
+      commentOutcome = { ...commentOutcome, dm_error: data?.error?.message ?? res.status, public_only: true };
+      res = await sendPublic();
+      providerStatus = res.status;
+      data = await res.json().catch(() => ({})) as Record<string, any>;
+    } else if (res.ok && commentId && commentMode === "both") {
+      // The private reply went out. The public reply is best effort: it must
+      // never make the whole job retry and send the private message twice.
+      try {
+        const pub = await sendPublic();
+        const pubData = await pub.json().catch(() => ({})) as Record<string, any>;
+        commentOutcome = pub.ok
+          ? { ...commentOutcome, public_reply_id: pubData.id ?? null }
+          : { ...commentOutcome, public_error: pubData?.error?.message ?? pub.status };
+      } catch (e) {
+        commentOutcome = { ...commentOutcome, public_error: e instanceof Error ? e.message : "public_reply_failed" };
+      }
+    }
+
     if (!res.ok) {
       console.error(`[SEND-META] ${channel} request failed`, { status: res.status, code: data?.error?.code });
       if (internalCtx && dispatchOpen) {
@@ -196,6 +242,7 @@ serve(async (req) => {
       outboundMetadata.in_reply_to_inbox_message_id = internalCtx.inboxMessageId;
       outboundMetadata.dispatch_id = internalCtx.dispatchId;
       if (body.consent_question === true) outboundMetadata.consent_question = true;
+      if (commentOutcome) outboundMetadata.comment_reply = commentOutcome;
     }
 
     const { data: inboxMsg, error: insertError } = await supabase.from("inbox_messages").insert({

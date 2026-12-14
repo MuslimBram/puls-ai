@@ -218,6 +218,56 @@ async function ensureCanonicalEvent(
   return { status: "error" };
 }
 
+// A public comment under a post, not a private message. Comments arrive in
+// `entry.changes`, not `entry.messaging`, and are stored in the same inbox so
+// the same security checks, thread and AI reply path apply to them.
+type CommentRef = { comment_id: string; post_id: string };
+
+function commentMetadata(comment: CommentRef | null | undefined, platform: "instagram" | "facebook"): Record<string, unknown> {
+  if (!comment) return {};
+  return { kind: "comment", comment_id: comment.comment_id, post_id: comment.post_id, platform };
+}
+
+function asText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+}
+
+/**
+ * Pull one new top-level comment out of a webhook change, or null.
+ * Never returns the page's own comments (the AI's public replies are
+ * comments too, so answering them would loop) or nested replies.
+ */
+function extractComment(
+  platform: "instagram" | "facebook",
+  change: any,
+  pageId: string,
+): { commentId: string; postId: string; fromId: string; fromName: string; text: string } | null {
+  const v = change?.value;
+  if (!v || typeof v !== "object") return null;
+
+  if (platform === "facebook") {
+    if (change.field !== "feed" || v.item !== "comment" || v.verb !== "add") return null;
+    const commentId = asText(v.comment_id);
+    const postId = asText(v.post_id);
+    const fromId = asText(v.from?.id);
+    const text = asText(v.message);
+    if (!commentId || !fromId || !text) return null;
+    if (fromId === pageId) return null;
+    const parent = asText(v.parent_id);
+    if (parent && parent !== postId) return null;
+    return { commentId, postId, fromId, fromName: asText(v.from?.name) || fromId, text };
+  }
+
+  if (change.field !== "comments") return null;
+  const commentId = asText(v.id);
+  const fromId = asText(v.from?.id);
+  const text = asText(v.text);
+  if (!commentId || !fromId || !text) return null;
+  if (fromId === pageId) return null;
+  if (asText(v.parent_id)) return null;
+  return { commentId, postId: asText(v.media?.id), fromId, fromName: asText(v.from?.username) || fromId, text };
+}
+
 async function ensureInboxMessage(
   sb: ReturnType<typeof createClient>,
   params: {
@@ -230,6 +280,7 @@ async function ensureInboxMessage(
     messageTimestamp: string;
     security: Awaited<ReturnType<typeof scanInboundContent>>;
     attachment?: { mime_type: string } | null;
+    comment?: CommentRef | null;
   },
 ): Promise<{ id?: string | null }> {
   // inbox_messages.user_id is NOT NULL: a channel without an owner cannot store messages.
@@ -255,6 +306,7 @@ async function ensureInboxMessage(
       metadata: {
         page_id: params.pageId,
         sender_id: params.senderId,
+        ...commentMetadata(params.comment, "instagram"),
         content_security: {
           event_id: `ig:${params.messageId}`,
           category: params.security.decision.category,
@@ -313,6 +365,7 @@ async function ensureInboxMessage(
     metadata: {
       page_id: params.pageId,
       sender_id: params.senderId,
+      ...commentMetadata(params.comment, "facebook"),
       content_security: {
         event_id: `fb:${params.messageId}`,
         category: params.security.decision.category,
@@ -388,6 +441,7 @@ async function processMetaMessage(
     platform: "instagram" | "facebook";
     provider: "meta_ig" | "meta_fb";
     pageId: string;
+    comment?: CommentRef | null;
   },
 ): Promise<"processed" | "quarantined" | "error"> {
   const message = params.event?.message;
@@ -508,6 +562,7 @@ async function processMetaMessage(
     messageTimestamp,
     security,
     attachment: attachments.length ? { mime_type: "application/octet-stream" } : null,
+    comment: params.comment ?? null,
   });
   await ensureLead(sb, {
     mapping: params.mapping,
@@ -655,6 +710,34 @@ serve(async (req) => {
           void sb.from("inbox_messages").select("id")
             .eq("workspace_id", (mapping as WorkspaceMapping).workspace_id)
             .eq("provider_message_id", mid).limit(1).maybeSingle();
+        }
+        processed++;
+      }
+
+      // Public comments on the page's or account's posts.
+      const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+      for (const change of changes) {
+        const c = extractComment(platform, change, pageId);
+        if (!c) continue;
+        const provider = platform === "instagram" ? "meta_ig" as const : "meta_fb" as const;
+        const result = await processMetaMessage(sb, {
+          event: {
+            sender: { id: c.fromId },
+            timestamp: Date.now(),
+            message: { mid: `comment:${c.commentId}`, text: c.text },
+          },
+          mapping,
+          platform,
+          provider,
+          pageId,
+          comment: { comment_id: c.commentId, post_id: c.postId },
+        });
+        if (result === "quarantined") { quarantined++; continue; }
+        if (result === "error") {
+          return new Response(JSON.stringify({ error: "canonical_insert_failed" }), {
+            status: 500,
+            headers: { ...getCors(req), "Content-Type": "application/json" },
+          });
         }
         processed++;
       }
