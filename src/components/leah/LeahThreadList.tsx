@@ -13,7 +13,7 @@ export type LeahThread = { id: string; title: string; updated_at: string; pinned
  * delete one, or start a new one.
  */
 export function LeahThreadList({
-  threads, activeId, onOpen, onNew, onRename, onDelete, onPin, onArchive, onShare, onDownload,
+  threads, activeId, onOpen, onNew, onRename, onDelete, onPin, onArchive, onShare, onDownload, compact = false,
 }: {
   threads: LeahThread[];
   activeId: string | null;
@@ -25,6 +25,8 @@ export function LeahThreadList({
   onArchive: (id: string, archived: boolean) => Promise<void>;
   onShare: (id: string) => Promise<void>;
   onDownload: (id: string) => Promise<void>;
+  /** Sidebar look: no card, search always visible, taller list. */
+  compact?: boolean;
 }) {
   const tr = useTr();
   const [editing, setEditing] = useState<string | null>(null);
@@ -47,29 +49,24 @@ export function LeahThreadList({
       .sort((a, b) => Number(!!b.pinned_at) - Number(!!a.pinned_at) || b.updated_at.localeCompare(a.updated_at));
   }, [threads, query, showArchived]);
 
-  return (
-    <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 py-3">
-        <CardTitle className="text-sm">{showArchived ? tr("Archived conversations") : tr("Conversations")}</CardTitle>
-        <div className="flex items-center gap-2">
+  const archivedToggle = (
+    <>
           {(archivedCount > 0 || showArchived) && (
             <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setShowArchived((v) => !v)}>
               {showArchived ? <><MessageSquare className="mr-1 h-3.5 w-3.5" />{tr("Back to conversations")}</> : <><Archive className="mr-1 h-3.5 w-3.5" />{tr("Archived")} ({archivedCount})</>}
             </Button>
           )}
-          <Button size="sm" variant="outline" className="h-8" onClick={onNew}>
-            <Plus className="mr-1 h-3.5 w-3.5" /> {tr("New conversation")}
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-2 pt-0">
-        {threads.length > 5 && (
+    </>
+  );
+  const listBody = (
+    <>
+        {(compact || threads.length > 5) && (
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Search conversations")} aria-label={tr("Search conversations")} className="h-8 pl-8 text-xs" />
+            <Input id={compact ? "leah-thread-search" : undefined} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Search conversations")} aria-label={tr("Search conversations")} className="h-8 pl-8 text-xs" />
           </div>
         )}
-        <div className="max-h-80 space-y-1 overflow-y-auto">
+        <div className={compact ? "max-h-[55vh] space-y-1 overflow-y-auto" : "max-h-80 space-y-1 overflow-y-auto"}>
           {visible.length === 0 && <p className="py-3 text-center text-xs text-muted-foreground">{query ? tr("No conversation matches the search.") : showArchived ? tr("No archived conversations.") : tr("No conversations yet.")}</p>}
           {visible.map((t) => (
             <div key={t.id}
@@ -117,6 +114,34 @@ export function LeahThreadList({
             </div>
           ))}
         </div>
+    </>
+  );
+
+  if (compact) {
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{showArchived ? tr("Archived conversations") : tr("Conversations")}</h2>
+          {archivedToggle}
+        </div>
+        {listBody}
+      </div>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 py-3">
+        <CardTitle className="text-sm">{showArchived ? tr("Archived conversations") : tr("Conversations")}</CardTitle>
+        <div className="flex items-center gap-2">
+{archivedToggle}
+          <Button size="sm" variant="outline" className="h-8" onClick={onNew}>
+            <Plus className="mr-1 h-3.5 w-3.5" /> {tr("New conversation")}
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-2 pt-0">
+{listBody}
       </CardContent>
     </Card>
   );
