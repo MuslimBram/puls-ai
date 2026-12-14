@@ -9,7 +9,7 @@ import { ReferralIncentivePopup } from "@/components/ReferralIncentivePopup";
 import { FloatingAIBot } from "@/components/FloatingAIBot";
 import { OnboardingWelcomeModal } from "@/components/OnboardingWelcomeModal";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
-import { setWorkPanelOpen, useLayoutPanels } from "@/lib/layoutPanels";
+import { setWorkPanelOpen, useLayoutPanels, PANEL_FRAME_NAME } from "@/lib/layoutPanels";
 import { X } from "lucide-react";
 
 export const DashboardLayout = ({ children }: { children: ReactNode }) => {
@@ -21,7 +21,9 @@ export const DashboardLayout = ({ children }: { children: ReactNode }) => {
   const isSq = (i18n.resolvedLanguage ?? i18n.language).startsWith("sq");
   const isRegularPlatformAdmin = roles.includes("admin") && !roles.includes("super_admin");
   const isAdminPage = location.pathname === "/admin";
-  const { panelAvailable, panelOpen } = useLayoutPanels();
+  const { panelAvailable, panelOpen, panelPage } = useLayoutPanels();
+  // A page opened inside LEAH's work panel runs in a frame with this name: show only the page, no menu or header.
+  const embedded = typeof window !== "undefined" && window.name === PANEL_FRAME_NAME;
 
   useEffect(() => {
     if (wasMobileOpen.current && !mobileOpen) {
@@ -40,6 +42,15 @@ export const DashboardLayout = ({ children }: { children: ReactNode }) => {
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [mobileOpen]);
+
+  if (embedded) {
+    return (
+      <div className="min-h-screen bg-background p-4">
+        <BrandingThemeProvider />
+        <ErrorBoundary>{children}</ErrorBoundary>
+      </div>
+    );
+  }
 
   return (
     <div className={isAdminPage && isRegularPlatformAdmin ? "platform-admin-page flex min-h-screen bg-background" : "flex min-h-screen bg-background"}>
@@ -76,7 +87,7 @@ export const DashboardLayout = ({ children }: { children: ReactNode }) => {
       {panelAvailable && panelOpen && (
         <aside
           aria-label={isSq ? "Paneli i punës" : "Work panel"}
-          className="fixed inset-y-0 right-0 z-30 flex w-full max-w-md flex-col border-l border-border bg-card shadow-xl lg:static lg:z-auto lg:w-[26rem] lg:max-w-none lg:shadow-none"
+          className={`fixed inset-y-0 right-0 z-30 flex w-full flex-col border-l border-border bg-card shadow-xl lg:static lg:z-auto lg:max-w-none lg:shadow-none ${panelPage ? "max-w-2xl lg:w-[44rem]" : "max-w-md lg:w-[26rem]"}`}
         >
           <div className="flex h-12 items-center border-b border-border px-3 lg:hidden">
             <button type="button" className="ml-auto rounded p-1 hover:bg-muted" onClick={() => setWorkPanelOpen(false)} aria-label={isSq ? "Mbyll panelin" : "Close panel"}>

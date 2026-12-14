@@ -791,6 +791,8 @@ export const UI_SQ: Record<string, string> = {
   "Add photos and files": "Shto foto dhe skedarë",
   "Add from library": "Shto nga biblioteka",
   "Web search": "Kërkim në web",
+  "Back to results": "Kthehu te rezultatet",
+  "Open in a full page": "Hape në faqe të plotë",
   "Files ready for the next request": "Skedarët gati për kërkesën tjetër",
   "Generated images": "Imazhet e gjeneruara",
   "Tokens": "Tokens",
