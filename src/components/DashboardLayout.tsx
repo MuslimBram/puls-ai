@@ -9,6 +9,8 @@ import { ReferralIncentivePopup } from "@/components/ReferralIncentivePopup";
 import { FloatingAIBot } from "@/components/FloatingAIBot";
 import { OnboardingWelcomeModal } from "@/components/OnboardingWelcomeModal";
 import { useRolePermissions } from "@/hooks/useRolePermissions";
+import { setWorkPanelOpen, useLayoutPanels } from "@/lib/layoutPanels";
+import { X } from "lucide-react";
 
 export const DashboardLayout = ({ children }: { children: ReactNode }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -19,6 +21,7 @@ export const DashboardLayout = ({ children }: { children: ReactNode }) => {
   const isSq = (i18n.resolvedLanguage ?? i18n.language).startsWith("sq");
   const isRegularPlatformAdmin = roles.includes("admin") && !roles.includes("super_admin");
   const isAdminPage = location.pathname === "/admin";
+  const { panelAvailable, panelOpen } = useLayoutPanels();
 
   useEffect(() => {
     if (wasMobileOpen.current && !mobileOpen) {
@@ -69,6 +72,20 @@ export const DashboardLayout = ({ children }: { children: ReactNode }) => {
           <ErrorBoundary>{children}</ErrorBoundary>
         </main>
       </div>
+
+      {panelAvailable && panelOpen && (
+        <aside
+          aria-label={isSq ? "Paneli i punës" : "Work panel"}
+          className="fixed inset-y-0 right-0 z-30 flex w-full max-w-md flex-col border-l border-border bg-card shadow-xl lg:static lg:z-auto lg:w-[26rem] lg:max-w-none lg:shadow-none"
+        >
+          <div className="flex h-12 items-center border-b border-border px-3 lg:hidden">
+            <button type="button" className="ml-auto rounded p-1 hover:bg-muted" onClick={() => setWorkPanelOpen(false)} aria-label={isSq ? "Mbyll panelin" : "Close panel"}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div id="work-panel-slot" className="min-h-0 flex-1" />
+        </aside>
+      )}
 
       <ReferralIncentivePopup />
       <FloatingAIBot />

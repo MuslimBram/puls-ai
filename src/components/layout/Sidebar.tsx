@@ -18,7 +18,8 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { X, LogOut, ChevronDown, Crown, Search } from "lucide-react";
+import { X, LogOut, ChevronDown, Crown, Search, PanelLeftClose } from "lucide-react";
+import { setMenuHidden, useLayoutPanels } from "@/lib/layoutPanels";
 import {
   getNavGroupsForRoles,
   type NavGroup,
@@ -55,6 +56,7 @@ export const Sidebar = ({ mobileOpen, onClose }: SidebarProps) => {
     typeof window === "undefined" ? true : window.matchMedia("(min-width: 1024px)").matches,
   );
 
+  const { menuHidden } = useLayoutPanels();
   const roleInfo = getRoleLabel(roles);
   // The person who owns the businesses in the switcher (the switcher only lists businesses this user may work in).
   const ownerName = (user?.user_metadata?.full_name as string | undefined) || user?.email || "";
@@ -175,7 +177,7 @@ export const Sidebar = ({ mobileOpen, onClose }: SidebarProps) => {
       aria-hidden={mobileInactive || undefined}
       inert={mobileInactive || undefined}
       aria-label={language.startsWith("sq") ? "Navigimi kryesor" : "Main navigation"}
-      className={cn("fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-border bg-card transition-transform lg:static lg:translate-x-0", mobileOpen ? "translate-x-0" : "-translate-x-full")}
+      className={cn("fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-border bg-card transition-transform lg:static lg:translate-x-0", mobileOpen ? "translate-x-0" : "-translate-x-full", menuHidden && "lg:hidden")}
     >
       <div className="flex h-12 items-center gap-2 border-b border-border px-3">
         <img src="/pwa/icon-64.png" alt="Pulse AI" className="h-7 w-7 rounded-lg" />
@@ -189,6 +191,9 @@ export const Sidebar = ({ mobileOpen, onClose }: SidebarProps) => {
             <span className={cn("text-[10px] font-medium", roleInfo.color)}>{roleInfo.label}</span>
           </div>
         </div>
+        <Button variant="ghost" size="icon" className="ml-auto hidden h-7 w-7 text-muted-foreground hover:text-foreground lg:inline-flex" onClick={() => setMenuHidden(true)} aria-label={language.startsWith("sq") ? "Fshih menunë" : "Hide menu"} title={language.startsWith("sq") ? "Fshih menunë" : "Hide menu"}>
+          <PanelLeftClose className="h-4 w-4" />
+        </Button>
         <Button variant="ghost" size="icon" className="ml-auto lg:hidden h-7 w-7" onClick={onClose} aria-label={language.startsWith("sq") ? "Mbyll menunë" : "Close menu"}>
           <X className="h-4 w-4" />
         </Button>

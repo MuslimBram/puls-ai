@@ -14,6 +14,9 @@ import { LeahThreadList, type LeahThread } from "@/components/leah/LeahThreadLis
 import { toast } from "@/components/ui/sonner";
 import { LeahChatNavigator, LeahGenerationTimer, LeahScrollUpButton, formatDuration, leahMessageId } from "@/components/leah/LeahChatNavigator";
 import { LeahBillingCard } from "@/components/leah/LeahBillingCard";
+import { LeahWorkPanel } from "@/components/leah/LeahWorkPanel";
+import { WorkPanelPortal } from "@/components/WorkPanelPortal";
+import { useRegisterWorkPanel } from "@/lib/layoutPanels";
 
 type MediaKind = "image" | "video" | "voice";
 type MediaJob = { id: string; kind: MediaKind; status: string; output_path: string | null; error: string | null; prompt?: string; created_at?: string };
@@ -245,12 +248,12 @@ ${p.text}`).join("\n\n---\n\n");
 
   const isAdmin = role === "admin" || role === "owner" || role === "super_admin";
 
-  const uploadAttachments = async (event: ChangeEvent<HTMLInputElement>) => {
-    if (!workspace?.id || !event.target.files?.length) return;
+  const uploadFiles = async (files: File[]) => {
+    if (!workspace?.id || files.length === 0) return;
     setError(null);
     try {
       const uploaded: LeahAttachment[] = [];
-      for (const file of Array.from(event.target.files)) {
+      for (const file of files) {
         if (file.size > 10 * 1024 * 1024) throw new Error("Skedari është mbi kufirin 10 MB");
         const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
         const path = `${workspace.id}/${crypto.randomUUID()}-${safeName}`;
@@ -264,9 +267,27 @@ ${p.text}`).join("\n\n---\n\n");
       setAttachments((current) => [...current, ...uploaded]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Ngarkimi dështoi");
+    }
+  };
+
+  const uploadAttachments = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    try {
+      await uploadFiles(files);
     } finally {
       event.target.value = "";
     }
+  };
+
+  // The right-hand work panel: latest generated images (to mark up) and the latest answer.
+  useRegisterWorkPanel(isAdmin);
+  const panelImages = messages.flatMap((m) => (m.media?.kind === "image" && m.media.status === "succeeded" && m.media.output_path ? [{ id: m.media.id, path: m.media.output_path }] : []))
+    .map((image, i) => ({ ...image, label: `Imazhi ${i + 1}` }));
+  const latestText = [...messages].reverse().find((m) => m.role === "assistant" && !m.media && m.content.trim())?.content ?? null;
+  const attachAnnotation = async (file: File) => {
+    await uploadFiles([file]);
+    toast.success("Shënimi u shtua në bisedë. Shkruaj çfarë dëshiron të ndryshojë LEAH.");
+    textareaRef.current?.focus();
   };
 
   const wrapSelection = (prefix: string, suffix: string, fallback: string) => {
@@ -423,6 +444,7 @@ ${p.text}`).join("\n\n---\n\n");
   };
 
   return <DashboardLayout>
+    {isAdmin && <WorkPanelPortal><LeahWorkPanel images={panelImages} latestText={latestText} onAttach={attachAnnotation} /></WorkPanelPortal>}
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Sparkles className="h-6 w-6 text-primary" />LEAH</h1>
