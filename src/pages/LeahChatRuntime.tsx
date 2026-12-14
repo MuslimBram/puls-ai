@@ -10,13 +10,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
-import { LeahThreadList, type LeahThread } from "@/components/leah/LeahThreadList";
+import { type LeahThread } from "@/components/leah/LeahThreadList";
 import { toast } from "@/components/ui/sonner";
 import { LeahChatNavigator, LeahGenerationTimer, LeahScrollUpButton, formatDuration, leahMessageId } from "@/components/leah/LeahChatNavigator";
 import { LeahBillingCard } from "@/components/leah/LeahBillingCard";
-import { LeahWorkPanel } from "@/components/leah/LeahWorkPanel";
+import { LeahWorkPanel, type LeahOutputKind } from "@/components/leah/LeahWorkPanel";
+import { LeahSidebar } from "@/components/leah/LeahSidebar";
 import { WorkPanelPortal } from "@/components/WorkPanelPortal";
-import { useRegisterWorkPanel } from "@/lib/layoutPanels";
+import { setWorkPanelOpen, useRegisterWorkPanel } from "@/lib/layoutPanels";
 
 type MediaKind = "image" | "video" | "voice";
 type MediaJob = { id: string; kind: MediaKind; status: string; output_path: string | null; error: string | null; prompt?: string; created_at?: string };
@@ -290,6 +291,35 @@ ${p.text}`).join("\n\n---\n\n");
     textareaRef.current?.focus();
   };
 
+  // "Create ..." in the panel starts a request in the chat; LEAH answers with the content as text.
+  const OUTPUT_PROMPTS: Record<LeahOutputKind, string> = {
+    page: "Krijo një faqe interneti (HTML i plotë në një skedar) për: ",
+    document: "Shkruaj një dokument të plotë për: ",
+    presentation: "Krijo një prezantim me slajde (titull dhe pika për secilin slajd) për: ",
+    spreadsheet: "Krijo një tabelë (kolonat dhe rreshtat, në format tabele) për: ",
+    site: "Krijo një sajt me disa faqe (strukturën dhe përmbajtjen e secilës faqe) për: ",
+  };
+  const startOutput = (kind: LeahOutputKind) => {
+    setMode("text");
+    setInput(OUTPUT_PROMPTS[kind]);
+    window.setTimeout(() => textareaRef.current?.focus(), 0);
+  };
+  const startMode = (next: "image" | "video" | "voice") => {
+    setMode(next);
+    window.setTimeout(() => textareaRef.current?.focus(), 0);
+  };
+
+  // The work panel opens by itself once, after the visitor has actually worked (a request finished).
+  const didWork = useRef(false);
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (loading) { didWork.current = true; return; }
+    if (didWork.current && !autoOpened.current && messages.length > 0 && !error) {
+      autoOpened.current = true;
+      setWorkPanelOpen(true);
+    }
+  }, [loading, messages.length, error]);
+
   const wrapSelection = (prefix: string, suffix: string, fallback: string) => {
     const element = textareaRef.current;
     const start = element?.selectionStart ?? input.length;
@@ -444,13 +474,14 @@ ${p.text}`).join("\n\n---\n\n");
   };
 
   return <DashboardLayout>
-    {isAdmin && <WorkPanelPortal><LeahWorkPanel images={panelImages} latestText={latestText} onAttach={attachAnnotation} /></WorkPanelPortal>}
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+    {isAdmin && <WorkPanelPortal><LeahWorkPanel images={panelImages} latestText={latestText} attachmentNames={attachments.map((a) => a.name)} onAttach={attachAnnotation} onCreate={startOutput} onPickFiles={uploadFiles} /></WorkPanelPortal>}
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 lg:flex-row">
+    {isAdmin && <LeahSidebar threads={threads} activeId={threadId} onOpen={(id) => void openThread(id)} onNew={newThread} onRename={renameThread} onDelete={deleteThread} onPin={pinThread} onArchive={archiveThread} onShare={shareThread} onDownload={downloadThread} onMode={startMode} onOpenPanel={() => setWorkPanelOpen(true)} />}
+    <div className="flex min-w-0 flex-1 flex-col gap-6">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Sparkles className="h-6 w-6 text-primary" />LEAH</h1>
         <p className="mt-1 text-sm text-muted-foreground">LEAH orkestrohet nga AI kryesor i Pulse AI për lidhje, skedarë dhe gjenerim të kontrolluar.</p>
       </div>
-      {isAdmin && <LeahThreadList threads={threads} activeId={threadId} onOpen={(id) => void openThread(id)} onNew={newThread} onRename={renameThread} onDelete={deleteThread} onPin={pinThread} onArchive={archiveThread} onShare={shareThread} onDownload={downloadThread} />}
       {error && /entitlement (is not active|has expired)/i.test(error) && workspace?.id
         ? <LeahBillingCard workspaceId={workspace.id} reason={error} />
         : error && <Alert variant="destructive"><AlertTitle>LEAH</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
@@ -528,6 +559,7 @@ ${p.text}`).join("\n\n---\n\n");
                 <Button aria-label="Send" type="submit" size="icon" className="ml-auto h-10 w-10 shrink-0" disabled={loading || initializing || !input.trim() || !session}><Send className="h-4 w-4" /></Button>
               </div>
             </form></CardContent></Card>}
+    </div>
     </div>
   </DashboardLayout>;
 }
