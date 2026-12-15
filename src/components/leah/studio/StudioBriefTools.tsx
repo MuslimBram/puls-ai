@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { Bold, ChevronDown, Link2, Plus, Sparkles, Strikethrough, Underline } from "lucide-react";
+import { BookOpen, Bold, ChevronDown, Link2, PenLine, Plug, Plus, Search, Sparkles, Strikethrough, Underline, Video } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 
 export type StudioProvider = { provider: string; model: string | null; validation_status?: string };
@@ -64,6 +64,29 @@ export function StudioFormatBar({ textareaRef, value, onChange }: { textareaRef:
       <button type="button" className={iconButton} onClick={() => wrap("<u>", "</u>")} aria-label="Nënvizo"><Underline className="size-4" /></button>
       <button type="button" className={iconButton} onClick={() => wrap("~~", "~~")} aria-label="Hiq vijë"><Strikethrough className="size-4" /></button>
       <button type="button" className={iconButton} onClick={() => wrap("[", "](https://)")} aria-label="Fut lidhje"><Link2 className="size-4" /></button>
+    </div>
+  );
+}
+
+const TOOLS = [
+  { to: "/sources?type=website", icon: Search, title: "Kërkim në internet", text: "Gjej informacion të biznesit në kohë reale" },
+  { to: "/deep-analytics", icon: BookOpen, title: "Kërkim i thelluar", text: "Hulumto me Pulse AI" },
+  { to: "/media-studio", icon: PenLine, title: "Skicë", text: "Vizato dhe bashkëngjit një imazh" },
+  { to: "/media-studio", icon: Video, title: "HeyGen", text: "Krijo video dhe avatarë me AI" },
+  { to: "/connections", icon: Sparkles, title: "Canva", text: "Krijo, rishiko dhe ndrysho dizajne" },
+  { to: "/connections", icon: Link2, title: "Supabase", text: "Menaxho dhe pyet bazat e të dhënave" },
+  { to: "/leah/providers", icon: Plug, title: "Lidh një AI me çelësin tënd", text: "Përdor llogarinë tënde te ofruesi" },
+];
+
+/** The same "+" tools as in the chat, as a small menu of links (opening one leaves Studio; the work is saved first). */
+export function StudioToolsMenu({ onLeave }: { onLeave?: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button type="button" aria-expanded={open} aria-label="Shto mjete" onClick={() => setOpen((v) => !v)} className="flex size-8 items-center justify-center rounded-lg border hover:bg-muted"><Plus className={`size-4 transition-transform ${open ? "rotate-45" : ""}`} /></button>
+      {open && <div className="absolute left-0 top-full z-30 mt-2 w-72 overflow-hidden rounded-xl border bg-card p-1 shadow-2xl">
+        {TOOLS.map(({ to, icon: Icon, title, text }) => <Link key={title} to={to} onClick={() => { setOpen(false); onLeave?.(); }} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-muted"><Icon className="size-4 shrink-0" /><span><span className="block font-medium">{title}</span><span className="block text-xs text-muted-foreground">{text}</span></span></Link>)}
+      </div>}
     </div>
   );
 }

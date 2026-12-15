@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ArrowLeft, FolderOpen, History, Loader2, Save, Search, Sparkles } from "lucide-react";
+import { ArrowLeft, Clock, FolderOpen, History, Loader2, Plug, Save, Search, Sparkles } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
-import { StudioFormatBar, StudioModelPicker, type StudioProvider } from "@/components/leah/studio/StudioBriefTools";
+import { StudioFormatBar, StudioModelPicker, StudioToolsMenu, type StudioProvider } from "@/components/leah/studio/StudioBriefTools";
 import { StudioProjectList } from "@/components/leah/studio/StudioProjectList";
 import { getStudioProject, isStudioKind, listStudioProjects, saveStudioProject, studioLabels, STUDIO_KINDS, type StudioBrief, type StudioKind, type StudioRecord, type StudioSummary } from "@/components/leah/studio/studioProjects";
 import { permittedAsset } from "@/components/leah/studio/videoStudio";
@@ -79,6 +79,7 @@ function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
   const [providers, setProviders] = useState<StudioProvider[]>([]);
   const [selectedProvider, setSelectedProvider] = useState("auto");
   const briefRef = useRef<HTMLTextAreaElement>(null);
+  const [projectFilter, setProjectFilter] = useState("");
   const [message, setMessage] = useState("");
   const [problemText, setProblemText] = useState("");
   const [listError, setListError] = useState("");
@@ -161,7 +162,17 @@ function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  async function save() {
+  // Work that is not published must not be lost: a changed project saves itself a few seconds after the last change.
+  const meaningful = Boolean(title.trim() || draft.brief.trim().length >= 8 || Object.keys(draft.value).length);
+  useEffect(() => {
+    if (!dirty || !meaningful || working || loadingProject || navigationPending || loadError) return;
+    const timer = window.setTimeout(() => { void save(true); }, 4000);
+    return () => window.clearTimeout(timer);
+    // save() reads the latest state when the timer fires, so it is deliberately not a dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty, meaningful, working, loadingProject, navigationPending, loadError, draft, title]);
+
+  async function save(auto = false) {
     if (requestBusy.current || navigationPending) return;
     const origin = nextLocation;
     requestBusy.current = true;
@@ -172,7 +183,7 @@ function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
       setRecord(ready); setTitle((current) => current === title ? ready.title : current);
       setDraft((current) => current === draft ? ready.current : current);
       setRows((all) => [ready, ...all.filter((p) => p.id !== ready.id)].slice(0, 60));
-      setListError(""); setMessage(`U ruajt versioni ${ready.version}.`);
+      setListError(""); setMessage(auto ? `U ruajt automatikisht, versioni ${ready.version}.` : `U ruajt versioni ${ready.version}.`);
       if (!record) {
         if (hasPublicAsset) { try { sessionStorage.removeItem(STUDIO_ASSET_SELECTION); } catch { /* private mode */ } }
         savedNavigation.current = ready.id; setParams({ project: ready.id }, { replace: true });
@@ -230,8 +241,9 @@ function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
       <Link to="/leah" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"><ArrowLeft className="size-4" /> LEAH Chat</Link>
       <h2 className="flex items-center gap-2 font-semibold"><FolderOpen className="size-4 text-primary" /> Projektet e mia</h2>
       {listError && <p role="alert" className="text-sm text-destructive">{listError}</p>}
+      <label className="relative block"><Search className="pointer-events-none absolute left-2 top-2 size-3.5 text-muted-foreground" /><Input value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} placeholder="Kërko projekte" aria-label="Kërko projekte" className="h-7 pl-7 text-xs" /></label>
       <div className="max-h-[22rem] overflow-auto">
-        <StudioProjectList rows={rows} activeId={id ?? undefined} keepDraft={dirty} />
+        <StudioProjectList rows={projectFilter.trim() ? rows.filter((r) => r.title.toLowerCase().includes(projectFilter.trim().toLowerCase())) : rows} activeId={id ?? undefined} keepDraft={dirty} />
       </div>
       <div className="grid grid-cols-2 gap-1 border-t pt-3 lg:grid-cols-1" aria-label="Projekte të reja">
         {STUDIO_KINDS.map((k) => <Link key={k} to={`/leah/studio?new=${k}`}
@@ -243,7 +255,11 @@ function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
           }}
           className="rounded px-2 py-1.5 text-sm hover:bg-muted">+ {studioLabels[k]}</Link>)}
       </div>
-      <Link to="/leah/materiale" className="inline-flex items-center gap-2 text-sm text-primary"><Search className="size-4" /> Kërko materiale publike</Link>
+      <div className="space-y-0.5 border-t pt-3 text-sm">
+        <Link to="/automations" className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-muted"><Clock className="size-4" /> Të planifikuara</Link>
+        <Link to="/leah/plugins" className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-muted"><Plug className="size-4" /> Plugins</Link>
+        <Link to="/leah/materiale" className="flex items-center gap-2 rounded px-2 py-1.5 text-primary hover:bg-muted"><Search className="size-4" /> Kërko materiale publike</Link>
+      </div>
     </aside>
     <main className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -260,7 +276,7 @@ function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
             <label className="block space-y-1 text-sm"><span>Titulli i projektit</span><Input maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={studioLabels[kind]} /></label>
             <div className="space-y-1 text-sm">
               <label htmlFor="studio-brief">Përshkrimi për LEAH</label>
-              {kind !== "photo" && <StudioModelPicker session={session} providers={providers} value={selectedProvider} onChange={setSelectedProvider} />}
+              {kind !== "photo" && <div className="flex items-center gap-2"><StudioModelPicker session={session} providers={providers} value={selectedProvider} onChange={setSelectedProvider} /><StudioToolsMenu /></div>}
               <Textarea id="studio-brief" ref={briefRef} maxLength={1800} value={draft.brief} placeholder={hints[kind]} onChange={(e) => setDraft((d) => ({ ...d, brief: e.target.value }))} />
               <StudioFormatBar textareaRef={briefRef} value={draft.brief} onChange={(brief) => setDraft((d) => ({ ...d, brief: brief.slice(0, 1800) }))} />
             </div>

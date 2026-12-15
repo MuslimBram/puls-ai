@@ -7,8 +7,8 @@ import { readWebSpec, type WebSpec, type WebStudioKind } from "./webStudioSpec";
 
 type Props = { kind: WebStudioKind; projectId?: string; value: Record<string, unknown>; onChange: (value: Record<string, unknown>) => void };
 type Publication = { published: boolean; slug?: string; version?: number };
-const inputClass = "w-full rounded-md border bg-background px-3 py-2 text-sm";
-const buttonClass = "rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-50";
+const inputClass = "w-full rounded-md border bg-background px-2 py-1 text-xs";
+const buttonClass = "rounded-md border px-2 py-1 text-xs font-medium disabled:opacity-50";
 
 export function WebStudioPanel({ kind, projectId, value, onChange }: Props) {
   const { workspace } = useWorkspace();
@@ -59,21 +59,21 @@ export function WebStudioPanel({ kind, projectId, value, onChange }: Props) {
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
 
-  return <div className="space-y-4">
-    <label className="block text-sm">Titulli<input className={inputClass} value={spec.title} maxLength={100} onChange={event => set({ title: event.target.value })} /></label>
-    <label className="block text-sm">Përmbledhja<textarea className={inputClass} value={spec.summary} maxLength={600} onChange={event => set({ summary: event.target.value })} /></label>
+  return <div className="space-y-2.5 text-xs">
+    <label className="block text-xs">Titulli<input className={inputClass} value={spec.title} maxLength={100} onChange={event => set({ title: event.target.value })} /></label>
+    <label className="block text-xs">Përmbledhja<textarea className={inputClass} value={spec.summary} maxLength={600} onChange={event => set({ summary: event.target.value })} /></label>
     <div className="grid gap-3 sm:grid-cols-3">
-      <label className="block text-sm">Etiketa hyrëse<input className={inputClass} value={spec.badge} maxLength={70} onChange={event => set({ badge: event.target.value })} /></label>
-      <label className="block text-sm">Butoni kryesor<input className={inputClass} value={spec.primaryCta} maxLength={50} onChange={event => set({ primaryCta: event.target.value })} /></label>
-      <label className="block text-sm">Butoni dytësor<input className={inputClass} value={spec.secondaryCta} maxLength={50} onChange={event => set({ secondaryCta: event.target.value })} /></label>
+      <label className="block text-xs">Etiketa hyrëse<input className={inputClass} value={spec.badge} maxLength={70} onChange={event => set({ badge: event.target.value })} /></label>
+      <label className="block text-xs">Butoni kryesor<input className={inputClass} value={spec.primaryCta} maxLength={50} onChange={event => set({ primaryCta: event.target.value })} /></label>
+      <label className="block text-xs">Butoni dytësor<input className={inputClass} value={spec.secondaryCta} maxLength={50} onChange={event => set({ secondaryCta: event.target.value })} /></label>
     </div>
-    <label className="flex items-center gap-3 text-sm">Ngjyra dalluese<input type="color" value={spec.accent} onChange={event => set({ accent: event.target.value })} /></label>
+    <label className="flex items-center gap-3 text-xs">Ngjyra dalluese<input type="color" value={spec.accent} onChange={event => set({ accent: event.target.value })} /></label>
     {spec.sections.map((section, index) => {
       const open = openSection === index;
       const update = (patch: Partial<WebSpec["sections"][number]>) => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, ...patch } : s) });
       return <section key={index} className="rounded-md border">
-        <div className="flex items-center justify-between gap-3 p-3">
-          <span className="min-w-0 truncate text-sm font-semibold">Seksioni {index + 1}{section.heading ? ` · ${section.heading}` : ""}</span>
+        <div className="flex items-center justify-between gap-3 px-2 py-1.5">
+          <span className="min-w-0 truncate text-xs font-semibold">Seksioni {index + 1}{section.heading ? ` · ${section.heading}` : ""}</span>
           <button type="button" className={buttonClass} aria-expanded={open} onClick={() => setOpenSection(open ? null : index)}>{open ? `Mbyll seksionin ${index + 1}` : `Hap seksionin ${index + 1}`}</button>
         </div>
         {open && <div className="space-y-1 border-t p-3">
@@ -86,12 +86,12 @@ export function WebStudioPanel({ kind, projectId, value, onChange }: Props) {
       </section>;
     })}
     <button type="button" className={buttonClass} disabled={spec.sections.length >= 8} onClick={() => { setOpenSection(spec.sections.length); set({ sections: [...spec.sections, { eyebrow: "", heading: "", body: "", bullets: [] }] }); }}>Shto seksion</button>
-    <label className="block text-sm">Teksti përmbyllës<input className={inputClass} value={spec.footer} maxLength={180} onChange={event => set({ footer: event.target.value })} /></label>
+    <label className="block text-xs">Teksti përmbyllës<input className={inputClass} value={spec.footer} maxLength={180} onChange={event => set({ footer: event.target.value })} /></label>
     {kind !== "website" && <label className="block text-sm">Detyrat interaktive (një për rresht, deri në 12)
       <TaskInput items={spec.items} onCommit={items => set({ items })} />
     </label>}
     <details className="rounded-md border">
-      <summary className="cursor-pointer p-3 text-sm font-semibold">Parapamja</summary>
+      <summary className="cursor-pointer px-2 py-1.5 text-xs font-semibold">Parapamja</summary>
       <WebStudioView spec={spec} interactive={kind !== "website"} />
     </details>
     {kind === "app" ? <div className="space-y-2">

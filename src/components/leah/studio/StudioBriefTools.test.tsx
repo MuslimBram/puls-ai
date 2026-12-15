@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { functions: { invoke: vi.fn(async () => ({ data: { platform: [{ provider: "openrouter", model: "m1", label: "Modeli një" }] } })) } } }));
-import { StudioFormatBar, StudioModelPicker } from "./StudioBriefTools";
+import { StudioFormatBar, StudioModelPicker, StudioToolsMenu } from "./StudioBriefTools";
 
 function Bar() {
   const ref = createRef<HTMLTextAreaElement>();
@@ -26,5 +26,11 @@ describe("Studio brief tools", () => {
     fireEvent.click(screen.getByRole("button", { name: /Auto/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Modeli një/ }));
     expect(onChange).toHaveBeenCalledWith("openrouter");
+  });
+  it("offers the same tools as the chat '+' menu", () => {
+    render(<MemoryRouter><StudioToolsMenu /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Shto mjete" }));
+    for (const name of ["Kërkim në internet", "Kërkim i thelluar", "Skicë", "HeyGen", "Canva", "Supabase"]) expect(screen.getByText(name)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Lidh një AI/ })).toHaveAttribute("href", "/leah/providers");
   });
 });
