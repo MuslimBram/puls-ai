@@ -1,0 +1,60 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { WebStudioPanel } from "./WebStudioPanel";
+import WebStudioPublic from "../../../pages/WebStudioPublic";
+import { expoSource, readWebSpec } from "./webStudioSpec";
+
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));
+vi.mock("@/contexts/WorkspaceContext", () => ({ useWorkspace: () => ({ workspace: { id: "test-workspace" } }) }));
+const slug = "0123456789abcdef0123456789abcdef";
+const spec = { title: "LEAH provë", summary: "<script>not code</script>", sections: [], items: ["Detyrë"], accent: "#395678" };
+
+describe("LEAH website and app studio", () => {
+  beforeEach(() => { rpc.mockReset(); localStorage.clear(); });
+  it("publishes only after confirmation and can revoke the same public link", async () => {
+    rpc.mockImplementation(async (_method, args) => ({ data: args.p_action === "publish" ? { published: true, slug, version: 1 } : { published: false }, error: null }));
+    render(<WebStudioPanel kind="website" value={{ webSpec: spec, draftOnly: "private" }} projectId="test-project" onChange={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Publiko në internet" }));
+    expect(rpc.mock.calls.map(([, args]) => args.p_action)).not.toContain("publish");
+    fireEvent.click(screen.getByRole("button", { name: "Konfirmo" }));
+    expect(await screen.findByRole("link", { name: "Hap faqen publike" })).toHaveAttribute("href", "/leah-site/" + slug);
+    expect(rpc).toHaveBeenCalledWith("leah_studio_manage_publication", {
+      p_action: "publish", p_kind: "website", p_project: "test-project", p_workspace: "test-workspace", p_spec: spec,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Hiq nga publikimi" }));
+    fireEvent.click(screen.getByRole("button", { name: "Konfirmo" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Hap faqen publike" })).not.toBeInTheDocument());
+  });
+  it("fetches a public snapshot, renders markup as text, and persists genuine checklist state", async () => {
+    rpc.mockResolvedValue({ error: null, data: { kind: "webapp", version: 3, spec } });
+    const page = () => render(<MemoryRouter initialEntries={["/leah-site/" + slug]}>
+      <Routes><Route path="/leah-site/:slug" element={<WebStudioPublic />} /></Routes>
+    </MemoryRouter>);
+    const first = page();
+    expect(await screen.findByText("<script>not code</script>")).toBeVisible();
+    expect(first.container.querySelector("script")).toBeNull();
+    expect(rpc).toHaveBeenCalledWith("leah_studio_public_read", { p_slug: slug });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Detyrë" }));
+    expect(screen.getByRole("checkbox", { name: "Detyrë" })).toBeChecked();
+    first.unmount();
+    page();
+    expect(await screen.findByRole("checkbox", { name: "Detyrë" })).toBeChecked();
+  });
+  it("keeps unlisted URLs unpublished", async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    render(<MemoryRouter initialEntries={["/leah-site/" + slug]}><Routes>
+      <Route path="/leah-site/:slug" element={<WebStudioPublic />} />
+    </Routes></MemoryRouter>);
+    expect(await screen.findByText("Kjo faqe nuk është e publikuar.")).toBeVisible();
+  });
+  it("generates native Expo source from bounded data without interpolating executable user code", () => {
+    const title = '"; throw new Error("not JS"); //';
+    const normalized = readWebSpec({ title, accent: "url(evil)", items: Array.from({ length: 20 }, () => "A") });
+    expect(normalized.accent).toBe("#4f46e5");
+    expect(normalized.items.length).toBe(12);
+    expect(expoSource(normalized)).toContain(JSON.stringify(title));
+    expect(expoSource(normalized)).toContain("from 'react-native'");
+  });
+});

@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { StudioProjectList } from "./studio/StudioProjectList";
+import { listStudioProjects, type StudioSummary } from "./studio/studioProjects";
 import { AppWindow, ArrowLeft, ExternalLink, FileText, FileUp, Globe, LayoutTemplate, LibraryBig, Loader2, PanelRight, Plug, Plus, Presentation, Sheet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useTr } from "@/lib/uiSq";
@@ -11,6 +14,7 @@ export type LeahOutputKind = "page" | "document" | "presentation" | "spreadsheet
 
 type Props = {
   images: LeahPanelImage[];
+  workspaceId?: string;
   latestText: string | null;
   attachmentNames: string[];
   onAttach: (file: File) => Promise<void> | void;
@@ -67,9 +71,17 @@ export function LeahCreateMenus({ onCreate, onPickFiles }: { onCreate: (kind: Le
 }
 
 /** The right-hand area of LEAH: results (create + the latest ones) and sources. */
-export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach }: Props) {
+export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, workspaceId }: Props) {
   const tr = useTr();
-  const { panelPage } = useLayoutPanels();
+  const { panelPage, panelOpen } = useLayoutPanels();
+  const [projects, setProjects] = useState<{ workspace: string; rows: StudioSummary[] } | null>(null);
+  useEffect(() => {
+    if (!workspaceId || !panelOpen) return;
+    let active = true;
+    void listStudioProjects(workspaceId).then((rows) => { if (active) setProjects({ workspace: workspaceId, rows }); })
+      .catch(() => { if (active) setProjects(null); });
+    return () => { active = false; };
+  }, [workspaceId, panelOpen]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const selected = images.find((image) => image.id === selectedId) ?? images[images.length - 1] ?? null;
@@ -98,6 +110,11 @@ export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach }:
 
   return (
     <div className="flex h-full flex-col gap-5 overflow-y-auto p-4">
+      <section className="space-y-2 border-b pb-4">
+        <Link to="/leah/studio" className="flex items-center gap-2 text-sm font-semibold text-primary hover:underline"><LibraryBig className="size-4" /> LEAH Studio</Link>
+        {projects?.workspace === workspaceId && projects && <StudioProjectList small rows={projects.rows} />}
+        <Link to="/leah/materiale" className="text-xs underline">{tr("Search public media")}</Link>
+      </section>
       <section className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className={sectionTitle}>{tr("Results")}</h2>
