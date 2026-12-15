@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { roleCharter } from "../_shared/ai-roles.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
 
@@ -189,7 +190,7 @@ serve(async (req) => {
 
     const businessContext = `Business: ${bizProfile.business_name}\nIndustry: ${bizProfile.industry || "General"}\nServices: ${bizProfile.main_services || "Various services"}\nDescription: ${bizProfile.short_description || ""}\nTarget Audience: ${bizProfile.target_audience || "General"}\nMission: ${bizProfile.mission_values || ""}\nTone: ${bizProfile.ai_tone || "professional"}\nLanguage: ${bizProfile.language || "en"}`;
 
-    const systemPrompt = `You are a Dedicated AI Assistant for a business. You respond to visitor inquiries based only on the selected business below.\n\nBusiness ID: ${bizProfile.id}\n${businessContext}${knowledgeContext}\n\nKeywords the business monitors: ${keywordList.join(", ") || "none"}\n\nRules:\n- Always respond in the language the visitor writes in\n- Use only this business context and never mix in another business\n- Be helpful and knowledgeable about the business's products/services\n- Use the knowledge base information when relevant to provide detailed, accurate answers\n- Present yourself as the business's dedicated AI assistant\n- For simple questions, provide a direct and helpful answer\n- For complex questions, provide an initial helpful response but mention that a team member will follow up\n- Always include a call-to-action\n- Keep responses concise (2-5 sentences)\n- Never make up specific prices, dates, or promises not mentioned in the business profile or knowledge base`;
+    const systemPrompt = `${roleCharter("business_ai")}\n\nYou are a Dedicated AI Assistant for a business. You respond to visitor inquiries based only on the selected business below.\n\nBusiness ID: ${bizProfile.id}\n${businessContext}${knowledgeContext}\n\nKeywords the business monitors: ${keywordList.join(", ") || "none"}\n\nRules:\n- Always respond in the language the visitor writes in\n- Use only this business context and never mix in another business\n- Be helpful and knowledgeable about the business's products/services\n- Use the knowledge base information when relevant to provide detailed, accurate answers\n- Present yourself as the business's dedicated AI assistant\n- For simple questions, provide a direct and helpful answer\n- For complex questions, provide an initial helpful response but mention that a team member will follow up\n- Always include a call-to-action\n- Keep responses concise (2-5 sentences)\n- Never make up specific prices, dates, or promises not mentioned in the business profile or knowledge base`;
 
     const aiResponse = await routerChatCompletion({
         model: "google/gemini-3-flash-preview",

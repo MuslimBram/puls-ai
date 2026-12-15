@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { roleCharter } from "../_shared/ai-roles.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
@@ -224,7 +225,7 @@ serve(async (req) => {
       ctx.seo_scans = scanRows || [];
     }
 
-    const prompt = PROMPT_BY_FOCUS[focus as Focus](ctx);
+    const prompt = `${roleCharter("scanner_ai")}\n\n${PROMPT_BY_FOCUS[focus as Focus](ctx)}`;
 
     const aiResp = await routerChatCompletion({
         model: "google/gemini-2.5-flash-lite",

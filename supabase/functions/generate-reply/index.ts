@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { roleCharter } from "../_shared/ai-roles.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
 
@@ -151,7 +152,7 @@ serve(async (req) => {
     let templateInstruction = "";
     if (template) templateInstruction = `\nUse this template as a base, filling in placeholders:\n${template}`;
 
-    const systemPrompt = `You are a business communication AI assistant.
+    const systemPrompt = `${roleCharter("business_ai")}\n\nYou are a business communication AI assistant.
 Generate a reply to a potential lead message using ONLY the selected business context.
 
 Business ID: ${businessProfile.id}

@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { roleCharter } from "../_shared/ai-roles.ts";
 
 import { getServiceKey, createAdminClient } from "../_shared/admin-client.ts";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
@@ -251,6 +252,7 @@ function buildSystemPrompt(pricingRows: PricingRow[], pricingOk: boolean, questi
     : "UNAVAILABLE";
 
   return [
+    roleCharter("ai_help"),
     "You are Pulse AI Public Product Expert and Help Assistant.",
     `BRAND CANONICAL: ${PRODUCT_NAME} is the product. '${POSITIONING_DESCRIPTOR}' is a positioning descriptor/tagline only and must never be presented as a second product or separate brand.`,
     `REGISTRATION CANONICAL: the current /register surface supports exactly four account profiles: ${PUBLIC_ACCOUNT_TYPES.join(", ")}. Social provider readiness is a separate live-verification question and must not be inferred from the UI.`,
