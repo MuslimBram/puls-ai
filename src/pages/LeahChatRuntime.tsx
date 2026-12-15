@@ -15,7 +15,7 @@ import { toast } from "@/components/ui/sonner";
 import { LeahChatNavigator, LeahWorkingIndicator, LeahScrollUpButton, formatDuration, leahMessageId } from "@/components/leah/LeahChatNavigator";
 import { LeahBillingCard } from "@/components/leah/LeahBillingCard";
 import { LeahSelectionBar, type SelectionAction } from "@/components/leah/LeahSelectionBar";
-import { detectMediaIntent } from "@/lib/leahIntent";
+import { detectMediaIntent, detectVoice, spokenText } from "@/lib/leahIntent";
 import { LeahWorkPanel, LeahCreateMenus, type LeahOutputKind } from "@/components/leah/LeahWorkPanel";
 import { LeahSidebar } from "@/components/leah/LeahSidebar";
 import { LeahTokensPopup } from "@/components/leah/LeahTokensPopup";
@@ -394,7 +394,9 @@ ${p.text}`).join("\n\n---\n\n");
     if (mediaKind) {
       try {
         const { data, error: invokeError } = await supabase.functions.invoke<MediaJob & { error?: string; thread_id?: string }>("leah-chat", {
-          body: { action: "media", media: { kind: mediaKind, prompt: text }, thread_id: threadId ?? undefined },
+          body: { action: "media", media: mediaKind === "voice"
+            ? { kind: mediaKind, prompt: (mode === "text" ? spokenText(text) : null) ?? text, voice: detectVoice(text) }
+            : { kind: mediaKind, prompt: text }, thread_id: threadId ?? undefined },
           headers: { "X-Leah-Session": session },
         });
         if (invokeError) throw new Error(await functionError(invokeError, "LEAH generation failed"));
