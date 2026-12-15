@@ -1,12 +1,14 @@
 import { useMemo } from "react";
 import { Download } from "lucide-react";
 import { pageDocument, pageTitle } from "../../../../supabase/functions/_shared/studio-page";
+import { useTr } from "@/lib/uiSq";
 
 /**
  * A page written by LEAH. It is shown in a locked frame (no scripts, no network, no top navigation)
  * and can be downloaded as one HTML file. Changes are asked for in the chat, so the work stays beside it.
  */
 export function HtmlStudioPanel({ html, onClear }: { html: string; onClear?: () => void }) {
+  const tr = useTr();
   const doc = useMemo(() => pageDocument(html), [html]);
   const title = pageTitle(html) || "faqe";
   const download = () => {
@@ -20,13 +22,13 @@ export function HtmlStudioPanel({ html, onClear }: { html: string; onClear?: () 
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">Parapamja e faqes. Kërkoji LEAH-it ndryshimet te chat-i, dhe faqja rifreskohet këtu.</p>
+        <p className="text-sm text-muted-foreground">{tr("Page preview. Ask LEAH for changes in the chat and the page refreshes here.")}</p>
         <div className="flex gap-2">
-          <button type="button" onClick={download} className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"><Download className="h-4 w-4" />Shkarko HTML</button>
-          {onClear && <button type="button" onClick={onClear} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted">Kalo te redaktimi me fusha</button>}
+          <button type="button" onClick={download} className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"><Download className="h-4 w-4" />{tr("Download HTML")}</button>
+          {onClear && <button type="button" onClick={onClear} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted">{tr("Switch to field editing")}</button>}
         </div>
       </div>
-      <iframe title="Parapamja e faqes" sandbox="" srcDoc={doc} className="h-[70vh] w-full rounded-lg border bg-white" />
+      <iframe title={tr("Page preview")} sandbox="" srcDoc={doc} className="h-[70vh] w-full rounded-lg border bg-white" />
     </section>
   );
 }

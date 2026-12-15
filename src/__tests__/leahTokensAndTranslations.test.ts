@@ -13,6 +13,17 @@ const FILES = [
   "src/components/leah/LeahChatNavigator.tsx",
   "src/components/leah/LeahSelectionBar.tsx",
   "src/pages/LeahChatRuntime.tsx",
+  "src/pages/LeahStudio.tsx",
+  "src/components/leah/studio/WebStudioPanel.tsx",
+  "src/components/leah/studio/StudioBriefTools.tsx",
+  "src/components/leah/studio/StudioProjectList.tsx",
+  "src/components/leah/studio/HtmlStudioPanel.tsx",
+  "src/components/leah/studio/WebStudioView.tsx",
+  "src/components/leah/studio/ModelStudioPanel.tsx",
+  "src/components/leah/studio/StudioAssetSearch.tsx",
+  "src/components/leah/studio/VideoStudioPanel.tsx",
+  "src/components/leah/studio/PhotoStudioPanel.tsx",
+  "src/components/leah/studio/studioProjects.ts",
 ];
 
 describe("LEAH side panels speak both languages", () => {
