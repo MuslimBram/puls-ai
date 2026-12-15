@@ -1,5 +1,5 @@
 import { getVideoFile } from "./studioVideoFiles";
-import { webmOutput } from "./studioWebm";
+import { webmOutput, type WebmAudio } from "./studioWebm";
 export const VIDEO_MAX_SECONDS = 300;
 export type VideoAsset = { id:string; kind:"image"|"video"; title:string; url:string; sourceUrl:string; author:string; license:string; licenseUrl:string; thumbnailUrl?:string };
 export type Scene = { id:string; duration:number; start:number; caption:string; asset?:VideoAsset; upload?:{id:string;name:string} };
@@ -119,13 +119,76 @@ function draw(ctx:CanvasRenderingContext2D, scene:Scene, media:HTMLImageElement|
   visible.forEach((t,i)=>ctx.fillText(t,w/2,h-39-(visible.length-i)*48,w-108));
 }
 
-export async function exportStudioVideo(scenesInput:Scene[], signal:AbortSignal, progress:(fraction:number)=>void) {
+/** Seconds of a voice recording (decoded in the browser). */
+export async function audioSeconds(blob:Blob):Promise<number> {
+  const context=new AudioContext();
+  try { return (await context.decodeAudioData(await blob.arrayBuffer())).duration; }
+  catch { throw new Error("Audioja nuk mund të lexohet. Provo MP3, WAV, M4A ose OGG."); }
+  finally { void context.close(); }
+}
+
+/** Scales every scene so the video lasts as long as the voice (at least 1 second per scene, at most 5 minutes). */
+export function fitScenesToSeconds(scenes:Scene[], seconds:number):Scene[] {
+  if(!scenes.length) return scenes;
+  const goal=Math.min(VIDEO_MAX_SECONDS,Math.max(scenes.length,Math.round(seconds)));
+  const current=scenes.reduce((sum,s)=>sum+s.duration,0)||1;
+  const raw=scenes.map(s=>s.duration*goal/current);
+  const base=raw.map(r=>Math.max(1,Math.floor(r)));
+  let diff=goal-base.reduce((a,b)=>a+b,0);
+  const byRemainder=raw.map((r,i)=>[i,r-Math.floor(r)] as const).sort((a,b)=>b[1]-a[1]).map(x=>x[0]);
+  for(let guard=0;diff!==0&&guard<10000;guard++){
+    const i=diff>0?byRemainder[guard%byRemainder.length]:[...byRemainder].reverse().find(k=>base[k]>1);
+    if(i===undefined)break;
+    if(diff>0){base[i]++;diff--;}else if(base[i]>1){base[i]--;diff++;}
+  }
+  return scenes.map((s,i)=>({...s,duration:base[i]}));
+}
+
+async function encodeVoice(blob:Blob, seconds:number, signal:AbortSignal):Promise<WebmAudio> {
+  if(typeof AudioEncoder==="undefined"||typeof AudioData==="undefined") throw new Error("Shfletuesi nuk e mbështet kodimin e zërit. Përdor Chrome ose Edge të përditësuar.");
+  const rate=48000, context=new AudioContext();
+  let decoded:AudioBuffer;
+  try { decoded=await context.decodeAudioData(await blob.arrayBuffer()); }
+  catch { throw new Error("Audioja nuk mund të lexohet. Provo MP3, WAV, M4A ose OGG."); }
+  finally { void context.close(); }
+  const channels=Math.min(2,decoded.numberOfChannels), frames=Math.ceil(seconds*rate);
+  // Rendered to the video's length: a longer voice is cut, a shorter one is followed by silence.
+  const offline=new OfflineAudioContext(channels,frames,rate), source=offline.createBufferSource();
+  source.buffer=decoded; source.connect(offline.destination); source.start(0);
+  const pcm=await offline.startRendering();
+  const cfg={codec:"opus",sampleRate:rate,numberOfChannels:channels,bitrate:64000};
+  if(!(await AudioEncoder.isConfigSupported(cfg)).supported) throw new Error("Shfletuesi nuk e mbështet kodimin Opus për zërin.");
+  const packets:WebmAudio["packets"]=[];
+  let fault:DOMException|undefined;
+  const encoder=new AudioEncoder({
+    output:chunk=>{const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);packets.push({timestamp:chunk.timestamp,data});},
+    error:err=>{fault=err;},
+  });
+  try {
+    encoder.configure(cfg);
+    for(let offset=0;offset<frames;offset+=960){
+      signal.throwIfAborted();
+      if(fault) throw fault;
+      const n=Math.min(960,frames-offset), data=new Float32Array(n*channels);
+      for(let c=0;c<channels;c++) data.set(pcm.getChannelData(c).subarray(offset,offset+n),c*n);
+      const chunk=new AudioData({format:"f32-planar",sampleRate:rate,numberOfFrames:n,numberOfChannels:channels,timestamp:Math.round(offset*1e6/rate),data});
+      try{encoder.encode(chunk);}finally{chunk.close();}
+      if(encoder.encodeQueueSize>40) await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    await encoder.flush();
+  } finally { if(encoder.state!=="closed") encoder.close(); }
+  if(!packets.length) throw new Error("Zëri nuk u koduar.");
+  return {packets,sampleRate:rate,channels};
+}
+
+export async function exportStudioVideo(scenesInput:Scene[], signal:AbortSignal, progress:(fraction:number)=>void, voice?:Blob) {
   const scenes=normalizeScenes(scenesInput);
   if (!scenes.length || scenes.length!==scenesInput.length) throw new Error("Montazhi nuk është i vlefshëm ose shfletuesi nuk e mbështet eksportin.");
   const total=scenes.reduce((sum,s)=>sum+s.duration,0);
   const canvas = document.createElement("canvas"); canvas.width=1280; canvas.height=720;
   const ctx = canvas.getContext("2d", { alpha:false });
   if(!ctx) throw new Error("Shfletuesi nuk krijoi pamjen e videos.");
+  const audio=voice?await encodeVoice(voice,total,signal):undefined;
   if (typeof VideoEncoder!=="undefined"&&typeof VideoFrame!=="undefined") {
     const fps=24, cfg={codec:"vp8",width:canvas.width,height:canvas.height,bitrate:2_500_000,framerate:fps};
     if((await VideoEncoder.isConfigSupported(cfg)).supported){
@@ -164,7 +227,7 @@ export async function exportStudioVideo(scenesInput:Scene[], signal:AbortSignal,
           }
         }
         await encoder.flush();
-        const blob=webmOutput(packets,canvas.width,canvas.height,total*1000);
+        const blob=webmOutput(packets,canvas.width,canvas.height,total*1000,audio);
         if(!packets.length) throw new Error("Nuk u prodhua asnjë kornizë.");
         progress(1);
         return {blob,extension:"webm"};

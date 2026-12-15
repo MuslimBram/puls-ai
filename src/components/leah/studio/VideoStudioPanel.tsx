@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { saveVideoFile } from "./studioVideoFiles";
 import { findStudioAssets } from "./studioCommonsAssets";
 import { StudioAssetSearch } from "./StudioAssetSearch";
-import { exportStudioVideo, normalizeScenes, permittedAsset, roughCut, targetMontageSeconds, videoCredits, VIDEO_MAX_SECONDS, type Scene, type VideoAsset } from "./videoStudio";
+import { audioSeconds, exportStudioVideo, fitScenesToSeconds, normalizeScenes, permittedAsset, roughCut, targetMontageSeconds, videoCredits, VIDEO_MAX_SECONDS, type Scene, type VideoAsset } from "./videoStudio";
 
 type Props = { value: Record<string,unknown>; onChange:(value:Record<string,unknown>)=>void; brief?:string };
 export function VideoStudioPanel({value,onChange,brief}:Props) {
@@ -19,6 +19,8 @@ export function VideoStudioPanel({value,onChange,brief}:Props) {
   useEffect(() => setSeconds(targetMontageSeconds(brief ?? "")), [brief]);
   useEffect(()=>setKeywords(defaultQuery),[defaultQuery]);
   const [progress,setProgress]=useState<number|null>(null);
+  // The voice stays in this browser tab only; it is not saved in the project.
+  const [voice,setVoice]=useState<{file:File;seconds:number}|null>(null);
   const [output,setOutput]=useState<{url:string;extension:string;credits:string}|null>(null);
   const controller=useRef<AbortController|null>(null);
   useEffect(()=>()=>{controller.current?.abort();searchController.current?.abort();},[]);
@@ -36,6 +38,17 @@ export function VideoStudioPanel({value,onChange,brief}:Props) {
       save([...scenes,{id:crypto.randomUUID(),duration:Math.min(5,VIDEO_MAX_SECONDS-total),start:0,caption:"",upload:{id,name:file.name}}]);
     }catch(e){setError(e instanceof Error?e.message:"Videoja lokale nuk u ruajt.");}
     finally{setUploading(false);}
+  };
+  const addVoice=async(file:File)=>{
+    setError("");
+    if(file.size>50*1024*1024){setError("Zgjidh një audio deri në 50 MB.");return;}
+    try{ setVoice({file,seconds:await audioSeconds(file)}); }
+    catch(e){ setVoice(null); setError(e instanceof Error?e.message:"Audioja nuk u lexua."); }
+  };
+  const fitToVoice=()=>{
+    if(!voice||!scenes.length) return;
+    if(voice.seconds>VIDEO_MAX_SECONDS){setError("Audioja është mbi 5 minuta. Shkurtoje para se ta bashkosh.");return;}
+    save(fitScenesToSeconds(scenes,voice.seconds));
   };
   const assemble=async()=>{
     const active=new AbortController();
@@ -64,7 +77,7 @@ export function VideoStudioPanel({value,onChange,brief}:Props) {
     const active=new AbortController();
     controller.current=active; setProgress(0); setError(""); setOutput(null);
     try {
-      const result=await exportStudioVideo(scenes,active.signal,setProgress);
+      const result=await exportStudioVideo(scenes,active.signal,setProgress,voice?.file);
       if(!active.signal.aborted)setOutput({url:URL.createObjectURL(result.blob),extension:result.extension,credits:videoCredits(scenes)});
     } catch(e) { if(!active.signal.aborted)setError(e instanceof Error?e.message:"Eksporti dështoi."); }
     finally { if(controller.current===active){controller.current=null;if(!active.signal.aborted)setProgress(null);} }
@@ -79,7 +92,7 @@ export function VideoStudioPanel({value,onChange,brief}:Props) {
   return <section className="space-y-3">
     <header>
       <h3 className="font-semibold">Montazh video deri në 5 minuta</h3>
-      <p className="text-sm text-muted-foreground">Zgjidh foto ose video të ripërdorshme, cakto radhën dhe shto titra. Montazhi bëhet lokalisht, pa tokenë dhe pa audion e klipeve.</p>
+      <p className="text-sm text-muted-foreground">Zgjidh foto ose video të ripërdorshme, cakto radhën dhe shto titra. Montazhi bëhet lokalisht, pa tokenë. Audioja e klipeve nuk përdoret; zërin e shton vetë më poshtë.</p>
     </header>
     <fieldset disabled={busy||assembling||uploading} className="space-y-3 min-w-0">
       <div className="flex flex-wrap items-end gap-2">
@@ -96,6 +109,16 @@ export function VideoStudioPanel({value,onChange,brief}:Props) {
         <input aria-label="Shto videon tënde" type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime" className="block w-full text-xs" disabled={total>=VIDEO_MAX_SECONDS||scenes.length>=100} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file) void upload(file);}} />
       </label>
       <button type="button" className="rounded border px-3 py-1.5 text-sm" onClick={()=>add()}>Shto skenë Green Screen</button>
+      <div className="space-y-1 rounded border p-3 text-sm">
+        <label className="block">Shto zërin (audio e krijuar te LEAH ose e jotja)
+          <input aria-label="Shto audion" type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/ogg,audio/webm,audio/x-m4a,.mp3,.wav,.m4a,.ogg" className="block w-full text-xs" onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file) void addVoice(file);}} />
+        </label>
+        {voice&&<div className="flex flex-wrap items-center gap-3">
+          <span>{voice.file.name} · {Math.floor(voice.seconds/60)}:{String(Math.round(voice.seconds)%60).padStart(2,"0")}</span>
+          <button type="button" disabled={!scenes.length} className="underline disabled:opacity-40" onClick={fitToVoice}>Përshtat skenat me kohën e zërit</button>
+          <button type="button" className="underline" onClick={()=>setVoice(null)}>Hiq zërin</button>
+        </div>}
+      </div>
       <p className="text-sm" aria-live="polite">Kohëzgjatja: {Math.floor(total/60)}:{String(total%60).padStart(2,"0")} / 5:00</p>
       <ol className="space-y-2">
         {scenes.map((s,i)=><li key={s.id} className="space-y-2 rounded border p-3">
@@ -116,7 +139,7 @@ export function VideoStudioPanel({value,onChange,brief}:Props) {
           <label className="block text-sm">Titër <input className="w-full rounded border bg-background px-2 py-1" value={s.caption} maxLength={500} onChange={e=>edit(s.id,{caption:e.target.value})}/></label>
         </li>)}
       </ol>
-      <button type="button" disabled={!scenes.length} className="rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-40" onClick={()=>void start()}>Eksporto video pa logo</button>
+      <button type="button" disabled={!scenes.length} className="rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-40" onClick={()=>void start()}>Eksporto video pa logo{voice?" me zë":""}</button>
     </fieldset>
     {busy&&<div className="space-y-1 text-sm" role="status">
       <p>Eksporti mund të zgjasë. Mbaje këtë skedë të hapur.</p>

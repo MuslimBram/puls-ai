@@ -161,12 +161,15 @@ function imageAttempts(prompt: string): Attempt[] {
   return list;
 }
 
+// "male" / "female" pick a matching voice at every provider; an OpenAI voice name still works.
+const MALE_VOICES = new Set(["male", "onyx", "echo", "fable"]);
 function voiceAttempts(text: string, voice: string): Attempt[] {
   const list: Attempt[] = [];
+  const male = MALE_VOICES.has(voice);
   if (ELEVEN_KEY()) {
     const model = env("LEAH_ELEVENLABS_MODEL") || "eleven_multilingual_v2";
     list.push({ provider: "elevenlabs", model, run: async () => {
-      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(env("LEAH_ELEVENLABS_VOICE_ID") || "21m00Tcm4TlvDq8ikWAM")}`, {
+      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent((male ? env("LEAH_ELEVENLABS_MALE_VOICE_ID") || "pNInz6obpgDQGcFmaJgB" : env("LEAH_ELEVENLABS_VOICE_ID") || "21m00Tcm4TlvDq8ikWAM"))}`, {
         method: "POST", headers: { "xi-api-key": ELEVEN_KEY(), "Content-Type": "application/json", Accept: "audio/mpeg" },
         body: JSON.stringify({ text, model_id: model }), signal: AbortSignal.timeout(120000),
       });
@@ -177,7 +180,7 @@ function voiceAttempts(text: string, voice: string): Attempt[] {
   for (const key of OPENAI_KEYS()) for (const m of ["gpt-4o-mini-tts", "tts-1"]) list.push({ provider: "openai", model: m, run: async () => {
     const r = await fetch("https://api.openai.com/v1/audio/speech", {
       method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: m, voice: OPENAI_VOICES.has(voice) ? voice : "nova", input: text, response_format: "mp3" }), signal: AbortSignal.timeout(120000),
+      body: JSON.stringify({ model: m, voice: OPENAI_VOICES.has(voice) ? voice : male ? "onyx" : "nova", input: text, response_format: "mp3" }), signal: AbortSignal.timeout(120000),
     });
     if (!r.ok) await readJson(r, "openai");
     return { bytes: new Uint8Array(await r.arrayBuffer()), type: "audio/mpeg" };
@@ -185,7 +188,7 @@ function voiceAttempts(text: string, voice: string): Attempt[] {
   for (const key of GEMINI_KEYS()) list.push({ provider: "gemini", model: "gemini-2.5-flash-preview-tts", run: async () => {
     const inline = await geminiGenerate(key, "gemini-2.5-flash-preview-tts", {
       contents: [{ parts: [{ text }] }],
-      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } } },
+      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: male ? "Charon" : "Kore" } } } },
     });
     const rate = Number(/rate=(\d+)/.exec(inline.mimeType ?? "")?.[1] ?? 24000);
     return { bytes: pcmToWav(b64bytes(inline.data), rate), type: "audio/wav" };
