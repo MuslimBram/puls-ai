@@ -15,12 +15,15 @@ import { toast } from "@/components/ui/sonner";
 import { LeahChatNavigator, LeahWorkingIndicator, LeahScrollUpButton, formatDuration, leahMessageId } from "@/components/leah/LeahChatNavigator";
 import { LeahBillingCard } from "@/components/leah/LeahBillingCard";
 import { LeahSelectionBar, type SelectionAction } from "@/components/leah/LeahSelectionBar";
-import { detectMediaIntent, detectVoice, spokenText } from "@/lib/leahIntent";
+import { detectMediaIntent, detectStudioEdit, detectStudioIntent, detectVoice, spokenText } from "@/lib/leahIntent";
+import { saveStudioProject, studioLabels, type StudioKind, type StudioRecord } from "@/components/leah/studio/studioProjects";
+import i18n from "@/i18n";
+import type { StudioPlan } from "../../supabase/functions/_shared/leah-studio-plan";
 import { LeahWorkPanel, LeahCreateMenus, type LeahOutputKind } from "@/components/leah/LeahWorkPanel";
 import { LeahSidebar } from "@/components/leah/LeahSidebar";
 import { LeahTokensPopup } from "@/components/leah/LeahTokensPopup";
 import { WorkPanelPortal } from "@/components/WorkPanelPortal";
-import { setWorkPanelOpen, useRegisterWorkPanel } from "@/lib/layoutPanels";
+import { openPanelPage, setWorkPanelOpen, useRegisterWorkPanel } from "@/lib/layoutPanels";
 
 type MediaKind = "image" | "video" | "voice";
 type MediaJob = { id: string; kind: MediaKind; status: string; output_path: string | null; error: string | null; prompt?: string; created_at?: string };
@@ -164,7 +167,7 @@ export default function LeahChatRuntime() {
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
-  const newThread = () => { setThreadId(null); setThreadBase({ input: 0, output: 0, total: 0 }); setPending(null); setMessages([]); setAttachments([]); textareaRef.current?.focus(); };
+  const newThread = () => { studioProject.current = null; studioQuestion.current = null; setThreadId(null); setThreadBase({ input: 0, output: 0, total: 0 }); setPending(null); setMessages([]); setAttachments([]); textareaRef.current?.focus(); };
 
   const renameThread = async (id: string, title: string) => {
     const { error: renameError } = await (supabase as any).from("leah_work_threads").update({ title }).eq("id", id);
@@ -302,6 +305,35 @@ ${p.text}`).join("\n\n---\n\n");
 
   // The right-hand work panel: latest generated images (to mark up) and the latest answer.
   useRegisterWorkPanel(isAdmin);
+  // A page or app asked for in chat becomes a Studio draft that opens in the panel beside the chat.
+  const studioProject = useRef<{ record: StudioRecord; kind: StudioKind } | null>(null);
+  const studioQuestion = useRef<{ kind: StudioKind; brief: string } | null>(null);
+  const runStudio = async (kind: "website" | "webapp" | "app", text: string) => {
+    if (!workspace?.id || !session) return;
+    const waiting = studioQuestion.current?.kind === kind ? studioQuestion.current : null;
+    const prior = !waiting && studioProject.current?.kind === kind ? studioProject.current : null;
+    const { data, error: invokeError } = await supabase.functions.invoke<{ plan?: StudioPlan; error?: string }>("leah-chat", {
+      body: {
+        action: "studio_plan", kind, user: (waiting ? waiting.brief : text).slice(0, 1800), clarification: waiting ? text.slice(0, 1200) : "",
+        language: i18n.language, draft: prior ? { webSpec: prior.record.current.value.webSpec } : undefined,
+      },
+      headers: { "X-Leah-Session": session },
+    });
+    if (invokeError || !data?.plan) throw new Error(data?.error || await functionError(invokeError, "LEAH did not return a usable draft."));
+    if (data.plan.type === "question") {
+      studioQuestion.current = { kind, brief: waiting ? waiting.brief : text };
+      setMessages((current) => [...current, { role: "assistant", content: data.plan.type === "question" ? data.plan.question : "", ms: elapsed() }]);
+      return;
+    }
+    studioQuestion.current = null;
+    const brief = waiting ? waiting.brief : prior ? prior.record.current.brief : text;
+    const record = await saveStudioProject(workspace.id, kind, data.plan.title || prior?.record.title || studioLabels[kind],
+      { brief, clarification: "", value: { ...(prior?.record.current.value ?? {}), ...data.plan.patch } }, prior?.record);
+    studioProject.current = { record, kind };
+    openPanelPage(`/leah/studio?project=${record.id}&r=${record.version}`);
+    setMessages((current) => [...current, { role: "assistant", content: `${tr("The draft is ready and open in the panel:")} «${record.title}». ${tr("Tell me what to change, for example: add a section about the courses.")}`, ms: elapsed() }]);
+  };
+
   const kindNames = { image: tr("Image"), video: tr("Video"), voice: tr("Voice") } as const;
   const panelResults = messages.flatMap((m) => (m.media && m.media.status === "succeeded" && m.media.output_path ? [{ id: m.media.id, path: m.media.output_path, kind: m.media.kind }] : []))
     .map((result, i) => ({ ...result, label: `${kindNames[result.kind]} ${i + 1}` }));
@@ -403,6 +435,19 @@ ${p.text}`).join("\n\n---\n\n");
     setLoading(true);
     setError(null);
     const mediaKind = mode !== "text" ? mode : attachments.length === 0 ? detectMediaIntent(text) : null;
+    const studioKind = mode === "text" && attachments.length === 0 && !mediaKind && workspace?.id
+      ? (studioQuestion.current?.kind ?? detectStudioIntent(text) ?? (studioProject.current && detectStudioEdit(text) ? studioProject.current.kind : null))
+      : null;
+    if (studioKind === "website" || studioKind === "webapp" || studioKind === "app") {
+      try {
+        await runStudio(studioKind, text);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "LEAH generation failed");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     if (mediaKind) {
       try {
         const { data, error: invokeError } = await supabase.functions.invoke<MediaJob & { error?: string; thread_id?: string }>("leah-chat", {

@@ -38,3 +38,23 @@ export function detectVoice(text: string): "male" | "female" | undefined {
   if (FEMALE.test(text)) return "female";
   return undefined;
 }
+
+const SITE = /(?<!\p{L})(faqe|faqen|faqja|website|web-?faqe|web\s*site|landing)\p{L}*/iu;
+const WEBAPP = /(?<!\p{L})(web\s*app|webapp|aplikacion\s+web)\p{L}*/iu;
+const APP = /(?<!\p{L})(app|aplikacion|aplikacionin)(?!\p{L})/iu;
+const EDIT = /(?<!\p{L})(ndrysho|ndreq|rregullo|shto|hiq|fshi|z[eë]vend[eë]so|ktheje|b[eë]je|change|add|remove|update|fix|replace)\p{L}*/iu;
+export type StudioIntent = "website" | "webapp" | "app" | null;
+
+/** "Make me a page / web app / app" in chat builds a Studio draft that opens beside the chat. */
+export function detectStudioIntent(text: string): StudioIntent {
+  if (!MAKE.test(text) || ASKING.test(text)) return null;
+  if (WEBAPP.test(text)) return "webapp";
+  if (SITE.test(text)) return "website";
+  if (APP.test(text)) return "app";
+  return null;
+}
+
+/** With a Studio draft already open, "change / add / remove ..." revises that draft. */
+export function detectStudioEdit(text: string): boolean {
+  return EDIT.test(text) && !ASKING.test(text);
+}
