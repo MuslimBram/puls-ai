@@ -16,7 +16,7 @@ import { LeahChatNavigator, LeahWorkingIndicator, LeahScrollUpButton, formatDura
 import { LeahBillingCard } from "@/components/leah/LeahBillingCard";
 import { LeahSelectionBar, type SelectionAction } from "@/components/leah/LeahSelectionBar";
 import { detectMediaIntent } from "@/lib/leahIntent";
-import { LeahWorkPanel, LeahCreateMenus, type LeahOutputKind } from "@/components/leah/LeahWorkPanel";
+import { LeahWorkPanel, LeahCreateMenus, type LeahOutputKind, type LeahPublicItem, type LeahPublicKind } from "@/components/leah/LeahWorkPanel";
 import { LeahSidebar } from "@/components/leah/LeahSidebar";
 import { LeahTokensPopup } from "@/components/leah/LeahTokensPopup";
 import { WorkPanelPortal } from "@/components/WorkPanelPortal";
@@ -104,6 +104,7 @@ export default function LeahChatRuntime() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [emojiMenuOpen, setEmojiMenuOpen] = useState(false);
   const [mode, setMode] = useState<Mode>("text");
+  const [references, setReferences] = useState<LeahPublicItem[]>([]);
   const tr = useTr();
   const trRef = useRef(tr);
   trRef.current = tr;
@@ -296,6 +297,18 @@ ${p.text}`).join("\n\n---\n\n");
   useRegisterWorkPanel(isAdmin);
   const panelImages = messages.flatMap((m) => (m.media?.kind === "image" && m.media.status === "succeeded" && m.media.output_path ? [{ id: m.media.id, path: m.media.output_path }] : []))
     .map((image, i) => ({ ...image, label: `${tr("Image")} ${i + 1}` }));
+  const panelMedia = messages.flatMap((m) => (m.media && m.media.kind !== "image" && m.media.status === "succeeded" && m.media.output_path ? [{ id: m.media.id, path: m.media.output_path, kind: m.media.kind as "video" | "voice" }] : []))
+    .map((item, i) => ({ ...item, label: `${item.kind === "video" ? tr("Video") : tr("Voice")} ${i + 1}` }));
+  const searchPublic = async (q: string, kind: LeahPublicKind) => {
+    const { data, error: invokeError } = await supabase.functions.invoke<{ items?: LeahPublicItem[]; notes?: string[]; error?: string }>("leah-chat", {
+      body: { action: "public_search", search: { q, kind } },
+      headers: { "X-Leah-Session": session ?? "" },
+    });
+    if (invokeError) throw new Error(await functionError(invokeError, "Search failed"));
+    return { items: data?.items ?? [], notes: data?.notes ?? [] };
+  };
+  // What the person picked from public search goes with the next request as short text: title, licence, creator, page.
+  const referenceBlock = () => references.length === 0 ? "" : "\n\nPublic references chosen by the person (use them; credit the creator where the licence asks):\n" + references.slice(0, 8).map((r) => `- ${r.title} (${r.kind}, ${r.license}${r.creator ? `, ${r.creator}` : ""}) ${r.page}`).join("\n");
   const latestText = [...messages].reverse().find((m) => m.role === "assistant" && !m.media && m.content.trim())?.content ?? null;
   const attachAnnotation = async (file: File) => {
     await uploadFiles([file]);
@@ -376,13 +389,14 @@ ${p.text}`).join("\n\n---\n\n");
     const next = [...messages, { role: "user" as const, content: text }];
     setMessages(next);
     setInput("");
+    setReferences([]);
     setLoading(true);
     setError(null);
     const mediaKind = mode !== "text" ? mode : attachments.length === 0 ? detectMediaIntent(text) : null;
     if (mediaKind) {
       try {
         const { data, error: invokeError } = await supabase.functions.invoke<MediaJob & { error?: string; thread_id?: string }>("leah-chat", {
-          body: { action: "media", media: { kind: mediaKind, prompt: text }, thread_id: threadId ?? undefined },
+          body: { action: "media", media: { kind: mediaKind, prompt: (text + referenceBlock()).slice(0, 1990) }, thread_id: threadId ?? undefined },
           headers: { "X-Leah-Session": session },
         });
         if (invokeError) throw new Error(await functionError(invokeError, "LEAH generation failed"));
@@ -400,7 +414,7 @@ ${p.text}`).join("\n\n---\n\n");
     try {
       const { data, error: invokeError } = await supabase.functions.invoke<ChatReply>("leah-chat", {
         body: {
-          user: text,
+          user: text + referenceBlock(),
           conversation: next.filter((m) => !m.media && m.content).map(({ role, content }) => ({ role, content })),
           preferred_provider: selectedProvider === "auto" ? undefined : selectedProvider,
           attachments,
@@ -508,7 +522,7 @@ ${p.text}`).join("\n\n---\n\n");
   };
 
   return <DashboardLayout>
-    {isAdmin && <WorkPanelPortal><LeahWorkPanel images={panelImages} latestText={latestText} attachmentNames={attachments.map((a) => a.name)} onAttach={attachAnnotation} /></WorkPanelPortal>}
+    {isAdmin && <WorkPanelPortal><LeahWorkPanel images={panelImages} media={panelMedia} references={references} onSearch={searchPublic} onAddReference={(item) => setReferences((cur) => cur.some((r) => r.id === item.id) ? cur : [...cur, item].slice(0, 8))} onRemoveReference={(id) => setReferences((cur) => cur.filter((r) => r.id !== id))} latestText={latestText} attachmentNames={attachments.map((a) => a.name)} onAttach={attachAnnotation} /></WorkPanelPortal>}
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 lg:h-[calc(100dvh-7rem)] lg:flex-row">
     {isAdmin && <LeahSidebar threads={threads} activeId={threadId} onOpen={(id) => void openThread(id)} onNew={newThread} onRename={renameThread} onDelete={deleteThread} onPin={pinThread} onArchive={archiveThread} onShare={shareThread} onDownload={downloadThread} />}
     <div className="flex min-w-0 flex-1 flex-col gap-4 lg:min-h-0">

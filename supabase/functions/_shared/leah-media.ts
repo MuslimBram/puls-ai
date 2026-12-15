@@ -327,3 +327,99 @@ export async function handleLeahMedia(client: Db, session: MediaSession, body: R
     return [502, { error: message.slice(0, 300), id: jobId }];
   }
 }
+
+// ---- Public material search ----
+// Photos, videos, sounds and green-screen clips that anyone may reuse. Openverse
+// and Wikimedia Commons need no key; Pexels and Pixabay are used when their key
+// is set. Only public domain, CC0 and CC BY are kept (never share-alike or
+// non-commercial), and the creator and licence travel with every result.
+type PublicKind = "photo" | "video" | "audio" | "greenscreen";
+type PublicItem = { id: string; source: string; kind: "photo" | "video" | "audio"; title: string; thumb: string; url: string; page: string; license: string; creator: string };
+
+const FREE_LICENSE = /^(public domain|pd\b|cc0|cc[ -]by(?![- ]?(sa|nc|nd))( \d|$|-\d))/i;
+const https = (u: unknown) => typeof u === "string" && /^https:\/\//i.test(u) ? u : "";
+const clean = (u: unknown, max = 140) => String(u ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+const PEXELS_KEY = () => env("PEXELS_API_KEY");
+const PIXABAY_KEY = () => env("PIXABAY_API_KEY");
+
+async function getJson(url: string, headers: Record<string, string> = {}) {
+  const r = await fetch(url, { headers: { "User-Agent": "PulseAI-LEAH/1.0", ...headers }, signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw new Error(`${new URL(url).hostname} ${r.status}`);
+  return await r.json();
+}
+
+async function openverse(q: string, kind: "photo" | "audio"): Promise<PublicItem[]> {
+  const path = kind === "photo" ? "images" : "audio";
+  const d = await getJson(`https://api.openverse.org/v1/${path}/?q=${encodeURIComponent(q)}&license=cc0,pdm,by&page_size=12`);
+  return (d.results ?? []).flatMap((x: Record<string, unknown>) => {
+    const url = https(x.url);
+    if (!url) return [];
+    const lic = String(x.license ?? "").toLowerCase();
+    return [{ id: `ov-${x.id}`, source: "Openverse", kind, title: clean(x.title) || q, thumb: https(x.thumbnail) || (kind === "photo" ? url : ""), url, page: https(x.foreign_landing_url) || url, license: lic === "pdm" ? "Public domain" : lic === "cc0" ? "CC0" : `CC BY ${clean(x.license_version, 6)}`.trim(), creator: clean(x.creator, 80) }];
+  });
+}
+
+async function commons(q: string, kind: "photo" | "video"): Promise<PublicItem[]> {
+  const term = `${q} ${kind === "video" ? "filetype:video" : "filetype:bitmap"}`;
+  const d = await getJson(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=15&gsrsearch=${encodeURIComponent(term)}&prop=imageinfo&iiprop=url|mime|extmetadata&iiurlwidth=320`);
+  return Object.values((d.query?.pages ?? {}) as Record<string, Record<string, unknown>>).flatMap((pg) => {
+    const info = (pg.imageinfo as Record<string, unknown>[] | undefined)?.[0];
+    if (!info) return [];
+    const meta = (info.extmetadata ?? {}) as Record<string, { value?: string }>;
+    const license = clean(meta.LicenseShortName?.value, 40);
+    const url = https(info.url);
+    if (!url || !FREE_LICENSE.test(license)) return [];
+    return [{ id: `wc-${pg.pageid}`, source: "Wikimedia Commons", kind, title: clean(String(pg.title ?? "").replace(/^File:/, "")), thumb: https(info.thumburl), url, page: https(info.descriptionurl) || url, license, creator: clean(meta.Artist?.value, 80) }];
+  });
+}
+
+async function pexels(q: string, kind: "photo" | "video"): Promise<PublicItem[]> {
+  const key = PEXELS_KEY();
+  if (!key) return [];
+  const d = await getJson(kind === "video" ? `https://api.pexels.com/videos/search?query=${encodeURIComponent(q)}&per_page=12` : `https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=12`, { Authorization: key });
+  if (kind === "video") {
+    return (d.videos ?? []).flatMap((v: Record<string, unknown>) => {
+      const files = ((v.video_files ?? []) as Record<string, unknown>[]).filter((f) => f.file_type === "video/mp4" && https(f.link)).sort((a, b) => Number(a.width ?? 0) - Number(b.width ?? 0));
+      const pick = files.find((f) => Number(f.width ?? 0) >= 1280) ?? files[files.length - 1];
+      return pick ? [{ id: `px-${v.id}`, source: "Pexels", kind: "video" as const, title: clean((v.user as Record<string, unknown>)?.name) ? `Pexels ${v.id}` : `Pexels ${v.id}`, thumb: https(v.image), url: https(pick.link), page: https(v.url), license: "Pexels licence", creator: clean((v.user as Record<string, unknown>)?.name, 80) }] : [];
+    });
+  }
+  return (d.photos ?? []).flatMap((x: Record<string, unknown>) => {
+    const src = (x.src ?? {}) as Record<string, unknown>;
+    const url = https(src.large2x) || https(src.large);
+    return url ? [{ id: `px-${x.id}`, source: "Pexels", kind: "photo" as const, title: clean(x.alt) || q, thumb: https(src.medium) || url, url, page: https(x.url), license: "Pexels licence", creator: clean(x.photographer, 80) }] : [];
+  });
+}
+
+async function pixabay(q: string, kind: "photo" | "video"): Promise<PublicItem[]> {
+  const key = PIXABAY_KEY();
+  if (!key) return [];
+  const d = await getJson(`https://pixabay.com/api/${kind === "video" ? "videos/" : ""}?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&per_page=12&safesearch=true`);
+  return (d.hits ?? []).flatMap((h: Record<string, unknown>) => {
+    if (kind === "video") {
+      const vs = (h.videos ?? {}) as Record<string, Record<string, unknown>>;
+      const url = https(vs.large?.url) || https(vs.medium?.url);
+      return url ? [{ id: `pb-${h.id}`, source: "Pixabay", kind: "video" as const, title: clean(h.tags) || q, thumb: https(`https://i.vimeocdn.com/video/${h.picture_id}_295x166.jpg`), url, page: https(h.pageURL), license: "Pixabay licence", creator: clean(h.user, 80) }] : [];
+    }
+    const url = https(h.largeImageURL) || https(h.webformatURL);
+    return url ? [{ id: `pb-${h.id}`, source: "Pixabay", kind: "photo" as const, title: clean(h.tags) || q, thumb: https(h.webformatURL) || url, url, page: https(h.pageURL), license: "Pixabay licence", creator: clean(h.user, 80) }] : [];
+  });
+}
+
+export async function handlePublicSearch(body: Record<string, unknown>): Promise<[number, unknown]> {
+  const s = (body.search ?? {}) as Record<string, unknown>;
+  const q = typeof s.q === "string" ? s.q.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+  const kind = (["photo", "video", "audio", "greenscreen"].includes(String(s.kind)) ? s.kind : "photo") as PublicKind;
+  if (q.length < 2) return [400, { error: "Write at least two characters to search" }];
+  const green = kind === "greenscreen";
+  const term = green ? `${q} green screen` : q;
+  const tasks: Promise<PublicItem[]>[] = kind === "audio" ? [openverse(q, "audio")]
+    : kind === "photo" ? [openverse(q, "photo"), commons(q, "photo"), pexels(q, "photo"), pixabay(q, "photo")]
+    : [commons(term, "video"), pexels(term, "video"), pixabay(term, "video")];
+  const settled = await Promise.allSettled(tasks);
+  const items = settled.flatMap((r) => r.status === "fulfilled" ? r.value : []).slice(0, 36);
+  const notes: string[] = [];
+  if ((kind === "video" || green) && !PEXELS_KEY() && !PIXABAY_KEY()) notes.push("stock_video_keys_missing");
+  if (items.length === 0 && settled.some((r) => r.status === "rejected")) notes.push("source_unavailable");
+  return [200, { items, notes }];
+}

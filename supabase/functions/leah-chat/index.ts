@@ -3,7 +3,7 @@ import { roleCharter } from "../_shared/ai-roles.ts";
 import { createAdminClient } from "../_shared/admin-client.ts";
 import { resolveLeahSession, rejectWorkspaceInjection } from "../_shared/leah-session.ts";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
-import { handleLeahMedia } from "../_shared/leah-media.ts";
+import { handleLeahMedia, handlePublicSearch } from "../_shared/leah-media.ts";
 import { handleToolConfirmation, runConnectorChat, type ChatCandidate } from "../_shared/leah-chat-tools.ts";
 import { generateProvider, listProviderModels, parseProviderId, ProviderKnownError, ProviderUnknownOutcomeError, type LeahProviderId } from "../_shared/leah-provider-client.ts";
 import { canTryNextProvider, clearKeyProblem, reportKeyProblem, type ProviderSwitch } from "../_shared/leah-ai-alerts.ts";
@@ -85,6 +85,10 @@ serve(async (req) => {
     if (workspaceRoleError) throw workspaceRoleError;
     if (!isPlatformAdmin && !workspaceAdmin) {
       return json(req, { error: "LEAH chat requires an administrator role" }, 403);
+    }
+    if (body.action === "public_search") {
+      const [status, result] = await handlePublicSearch(body);
+      return json(req, result, status);
     }
     if (body.action === "media" || body.action === "media_status") {
       const [status, result] = await handleLeahMedia(admin, session, body);
