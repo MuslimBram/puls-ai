@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { isStudioPlanKind, normalizeStudioPatch, parseStudioPlan, planSystem } from "../_shared/leah-studio-plan.ts";
+import { isStudioPlanKind, languageName, normalizeStudioPatch, parseStudioPlan, planSystem } from "../_shared/leah-studio-plan.ts";
 import { roleCharter } from "../_shared/ai-roles.ts";
 import { createAdminClient } from "../_shared/admin-client.ts";
 import { resolveLeahSession, rejectWorkspaceInjection } from "../_shared/leah-session.ts";
@@ -206,7 +206,7 @@ serve(async (req) => {
       // One bounded completion per explicit click. No history imports, connector
       // access, or retry that could generate duplicate provider usage.
       const result = await generateProvider({
-        ...candidate, system: planSystem(kind, Boolean(clarification)),
+        ...candidate, system: planSystem(kind, Boolean(clarification), languageName(body.language)),
         user: JSON.stringify({ brief: userText, clarification, current: draft }),
         timeoutMs: 30000, maxOutputTokens: 1600,
       });
