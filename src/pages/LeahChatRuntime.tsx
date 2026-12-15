@@ -95,7 +95,9 @@ export default function LeahChatRuntime() {
   const elapsed = () => (genStartRef.current ? Date.now() - genStartRef.current : undefined);
   const chatRef = useRef<HTMLDivElement>(null);
   const msgsRef = useRef<HTMLDivElement>(null);
-  const tokenTotals = messages.reduce((sum, m) => m.tokens ? { input: sum.input + m.tokens.input, output: sum.output + m.tokens.output, total: sum.total + m.tokens.total } : sum, { input: 0, output: 0, total: 0 });
+  // Tokens already spent in a reopened conversation (from the server), plus the answers received now.
+  const [threadBase, setThreadBase] = useState({ input: 0, output: 0, total: 0 });
+  const tokenTotals = messages.reduce((sum, m) => m.tokens ? { input: sum.input + m.tokens.input, output: sum.output + m.tokens.output, total: sum.total + m.tokens.total } : sum, threadBase);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [initializing, setInitializing] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -152,12 +154,17 @@ export default function LeahChatRuntime() {
     // Stable sort keeps each question before its answer.
     setMessages([...textMessages, ...mediaMessages].sort((a, b) => (a.at ?? "").localeCompare(b.at ?? "")));
     setThreadId(id);
+    setThreadBase({ input: 0, output: 0, total: 0 });
+    if (session) {
+      void supabase.functions.invoke<{ input?: number; output?: number; total?: number }>("leah-chat", { body: { action: "thread_tokens", thread_id: id }, headers: { "X-Leah-Session": session } })
+        .then(({ data }) => { if (data && typeof data.total === "number") setThreadBase({ input: data.input ?? 0, output: data.output ?? 0, total: data.total }); });
+    }
     setPending(null);
     setError(null);
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
-  const newThread = () => { setThreadId(null); setPending(null); setMessages([]); setAttachments([]); textareaRef.current?.focus(); };
+  const newThread = () => { setThreadId(null); setThreadBase({ input: 0, output: 0, total: 0 }); setPending(null); setMessages([]); setAttachments([]); textareaRef.current?.focus(); };
 
   const renameThread = async (id: string, title: string) => {
     const { error: renameError } = await (supabase as any).from("leah_work_threads").update({ title }).eq("id", id);

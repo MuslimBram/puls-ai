@@ -51,6 +51,20 @@ function platformCandidates(requested: string, media = false) {
 }
 
 const admin = createAdminClient();
+
+// Every answer is recorded as a usage event, so the month's figure and a
+// reopened conversation both know the tokens spent. Never blocks the answer.
+async function recordTokens(workspaceId: string, source: string, provider: string, model: string, usage: { inputTokens?: number | null; outputTokens?: number | null } | undefined, key: string, threadId: string | null, historyId: string | null) {
+  const input = Math.max(0, Math.trunc(usage?.inputTokens ?? 0)), output = Math.max(0, Math.trunc(usage?.outputTokens ?? 0));
+  if (input + output === 0) return;
+  const { error } = await admin.from("leah_usage_events").insert({
+    workspace_id: workspaceId, provider, model, input_tokens: input, output_tokens: output, usage_type: "model_tokens",
+    funding_source: source === "byok" ? "byok" : "managed", event_key: key.slice(0, 200), metadata: { thread_id: threadId, history_id: historyId },
+  });
+  if (error) console.warn("[leah-chat] usage event not saved", error.code ?? error.message);
+}
+
+
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: false });
 
 function json(req: Request, body: unknown, status = 200): Response {
@@ -103,6 +117,17 @@ serve(async (req) => {
       if (!managedAllowed) return json(req, { error: "Managed LEAH image editing is not enabled for this workspace" }, 403);
       const [status, result] = await handleLeahMedia(admin, session, body);
       return json(req, result, status);
+    }
+    if (body.action === "thread_tokens") {
+      // Tokens spent in one conversation, for the counter when it is reopened.
+      const id = typeof body.thread_id === "string" && /^[0-9a-f-]{36}$/i.test(body.thread_id) ? body.thread_id : "";
+      let input = 0, output = 0;
+      if (id) {
+        const { data: events } = await admin.from("leah_usage_events").select("input_tokens, output_tokens")
+          .eq("workspace_id", session.workspaceId).eq("usage_type", "model_tokens").contains("metadata", { thread_id: id }).limit(2000);
+        for (const e of events ?? []) { input += Number(e.input_tokens) || 0; output += Number(e.output_tokens) || 0; }
+      }
+      return json(req, { input, output, total: input + output });
     }
     if (body.action === "models") {
       // The Pulse AI platform models this workspace may use, for the model menu.
@@ -186,6 +211,7 @@ serve(async (req) => {
         timeoutMs: 30000, maxOutputTokens: 1600,
       });
       const plan = result.valid ? parseStudioPlan(kind, result.text, !clarification) : null;
+      await recordTokens(session.workspaceId, candidate.source, candidate.provider, candidate.model, result.usage, `leah-studio:${crypto.randomUUID()}`, null, null);
       if (!plan) return json(req, { error: "LEAH did not return a usable draft. You can edit the project manually.", usage: result.usage }, 422);
       return json(req, { plan, usage: result.usage, provider: candidate.provider, model: candidate.model });
     }
@@ -295,6 +321,7 @@ serve(async (req) => {
       .select("id, created_at")
       .single();
     if (saveHistoryError) throw saveHistoryError;
+    await recordTokens(session.workspaceId, used.source, binding_.provider, binding_.model, result.usage, `leah-chat:${savedHistory.id}`, threadId, savedHistory.id);
 
     return json(req, {
       text: result.text.trim(),
