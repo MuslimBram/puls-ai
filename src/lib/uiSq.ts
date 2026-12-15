@@ -807,6 +807,7 @@ export const UI_SQ: Record<string, string> = {
   "Upload a folder": "Ngarko një dosje",
   "Hide work panel": "Fshih panelin e punës",
   "Show work panel": "Shfaq panelin e punës",
+  "Search public media": "Kërko materiale publike",
   "Copy": "Kopjo",
   "Reply": "Përgjigju",
   "Comment": "Komento",

@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { isStudioPlanKind, normalizeStudioPatch, parseStudioPlan, planSystem } from "../_shared/leah-studio-plan.ts";
 import { roleCharter } from "../_shared/ai-roles.ts";
 import { createAdminClient } from "../_shared/admin-client.ts";
 import { resolveLeahSession, rejectWorkspaceInjection } from "../_shared/leah-session.ts";
@@ -86,7 +87,9 @@ serve(async (req) => {
     if (!isPlatformAdmin && !workspaceAdmin) {
       return json(req, { error: "LEAH chat requires an administrator role" }, 403);
     }
-    if (body.action === "media" || body.action === "media_status") {
+    const mediaInput = body.media && typeof body.media === "object" ? body.media as Record<string, unknown> : {};
+    const isImageEdit = body.action === "media" && Object.hasOwn(mediaInput, "image_edit");
+    if ((body.action === "media" && !isImageEdit) || body.action === "media_status") {
       const [status, result] = await handleLeahMedia(admin, session, body);
       return json(req, result, status);
     }
@@ -95,6 +98,11 @@ serve(async (req) => {
       const { data: ent } = await admin.from("leah_workspace_entitlements")
         .select("ai_funding_mode").eq("workspace_id", session.workspaceId).maybeSingle();
       managedAllowed = ent?.ai_funding_mode === "managed" || ent?.ai_funding_mode === "hybrid";
+    }
+    if (isImageEdit) {
+      if (!managedAllowed) return json(req, { error: "Managed LEAH image editing is not enabled for this workspace" }, 403);
+      const [status, result] = await handleLeahMedia(admin, session, body);
+      return json(req, result, status);
     }
     if (body.action === "models") {
       // The Pulse AI platform models this workspace may use, for the model menu.
@@ -115,8 +123,9 @@ serve(async (req) => {
       return json(req, out);
     }
     // The user's answer to a paused connector action carries no new text.
-    const confirmAction = body.confirm_action && typeof body.confirm_action === "object" ? body.confirm_action as Record<string, unknown> : null;
-    const userText = confirmAction ? "" : requiredText(body.user, "user", 12000);
+    const isStudio = body.action === "studio_plan";
+    const confirmAction = !isStudio && body.confirm_action && typeof body.confirm_action === "object" ? body.confirm_action as Record<string, unknown> : null;
+    const userText = confirmAction ? "" : requiredText(body.user, "user", isStudio ? 1800 : 12000);
     const conversation = Array.isArray(body.conversation) ? body.conversation.slice(-20) : [];
     const safeConversation = conversation.filter((item) => item && typeof item === "object" && (item as Record<string, unknown>).role && typeof (item as Record<string, unknown>).content === "string")
       .map((item) => ({ role: (item as Record<string, unknown>).role === "assistant" ? "assistant" : "user", content: String((item as Record<string, unknown>).content).slice(0, 12000) }));
@@ -148,7 +157,9 @@ serve(async (req) => {
       byok.push({ provider: parseProviderId(row.provider), model: row.model, apiKey: secret, source: "byok" });
     }
     const hasMedia = Array.isArray(body.attachments) && body.attachments.length > 0;
-    const platform = managedAllowed
+    // New Studio generation uses the workspace key or an administrator’s platform entitlement.
+    // Do not allocate unmetered managed Studio generation to customer workspaces.
+    const platform = (isStudio ? isPlatformAdmin : managedAllowed)
       ? [...platformCandidates(requestedProvider, hasMedia), ...(requestedProvider ? platformCandidates("", hasMedia).filter((c) => c.provider !== requestedProvider) : [])]
       : [];
     if (binding || !requestedProvider) candidates.push(...byok, ...platform);
@@ -161,6 +172,23 @@ serve(async (req) => {
       }, requestedProvider ? 409 : 404);
     }
 
+    if (isStudio) {
+      const kind = body.kind;
+      if (!isStudioPlanKind(kind)) return json(req, { error: "Unknown Studio project kind" }, 400);
+      const clarification = typeof body.clarification === "string" ? body.clarification.trim().slice(0, 1200) : "";
+      const draft = normalizeStudioPatch(kind, body.draft);
+      const candidate = candidates[0];
+      // One bounded completion per explicit click. No history imports, connector
+      // access, or retry that could generate duplicate provider usage.
+      const result = await generateProvider({
+        ...candidate, system: planSystem(kind, Boolean(clarification)),
+        user: JSON.stringify({ brief: userText, clarification, current: draft }),
+        timeoutMs: 30000, maxOutputTokens: 1600,
+      });
+      const plan = result.valid ? parseStudioPlan(kind, result.text, !clarification) : null;
+      if (!plan) return json(req, { error: "LEAH did not return a usable draft. You can edit the project manually.", usage: result.usage }, 422);
+      return json(req, { plan, usage: result.usage, provider: candidate.provider, model: candidate.model });
+    }
     const { data: history, error: historyError } = await admin
       .from("leah_work_history")
       .select("user_message, assistant_message, created_at")

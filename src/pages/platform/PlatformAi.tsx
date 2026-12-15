@@ -5,6 +5,7 @@
  * Reuses PublicShell. No authenticated components.
  */
 
+import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { BrainCircuit, GitBranch, MessageSquare, Users } from "lucide-react";
 import { PublicShell } from "@/components/public/PublicShell";
@@ -21,7 +22,7 @@ const CAPABILITIES = [
 ] as const;
 
 export default function PlatformAi() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   return (
     <PublicShell>
@@ -41,6 +42,9 @@ export default function PlatformAi() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <PublicCTA priority="primary" size="lg" appDestination="/dashboard" />
+            <Link to="/leah/materiale" className="inline-flex items-center rounded-md border px-5 py-2.5 text-sm font-medium hover:bg-muted">
+              {i18n.language?.startsWith("sq") ? "Kërko materiale publike për LEAH" : "Find reusable media for LEAH"}
+            </Link>
           </div>
         </div>
       </section>

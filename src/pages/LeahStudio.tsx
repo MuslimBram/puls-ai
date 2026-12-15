@@ -1,0 +1,302 @@
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { ArrowLeft, FolderOpen, History, Loader2, Save, Search, Sparkles } from "lucide-react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { DashboardLayout } from "@/components/DashboardLayout";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { useAuth } from "@/contexts/AuthContext";
+import { supabase } from "@/integrations/supabase/client";
+import { StudioProjectList } from "@/components/leah/studio/StudioProjectList";
+import { getStudioProject, isStudioKind, listStudioProjects, saveStudioProject, studioLabels, STUDIO_KINDS, type StudioBrief, type StudioKind, type StudioRecord, type StudioSummary } from "@/components/leah/studio/studioProjects";
+import { permittedAsset } from "@/components/leah/studio/videoStudio";
+import { STUDIO_ASSET_SELECTION } from "@/components/leah/studio/assetSelection";
+import type { StudioPlan } from "../../supabase/functions/_shared/leah-studio-plan";
+
+const WebStudioPanel = lazy(() => import("@/components/leah/studio/WebStudioPanel").then((m) => ({ default: m.WebStudioPanel })));
+const PhotoStudioPanel = lazy(() => import("@/components/leah/studio/PhotoStudioPanel").then((m) => ({ default: m.PhotoStudioPanel })));
+const ModelStudioPanel = lazy(() => import("@/components/leah/studio/ModelStudioPanel").then((m) => ({ default: m.ModelStudioPanel })));
+const VideoStudioPanel = lazy(() => import("@/components/leah/studio/VideoStudioPanel").then((m) => ({ default: m.VideoStudioPanel })));
+
+const empty = (brief = ""): StudioBrief => ({ brief, clarification: "", value: {} });
+const hints: Record<StudioKind, string> = {
+  website: "P.sh. faqe prezantuese për një pastiçeri, me menunë dhe oraret.",
+  webapp: "P.sh. listë përgatitore për një trajnim, me detyra që shënohen të kryera.",
+  app: "P.sh. app për të mbajtur shënim hapat e një kontrolli në terren.",
+  model: "P.sh. një shtëpi e vogël me çati të kuqe, oborr dhe një pemë.",
+  video: "P.sh. video 1 minutë për Tiranën, me pamje të sheshit dhe titra në shqip.",
+  photo: "P.sh. hiq objektin nga cepi i djathtë ose shto logon mbi foto.",
+};
+const blankQuestion: Record<Exclude<StudioKind, "photo">, string> = {
+  website: "Për kë është faqja dhe çfarë duhet t'u tregojë vizitorëve?",
+  webapp: "Cilin veprim kryesor duhet të bëjë përdoruesi në WebApp?",
+  app: "Çfarë duhet të bëjë përdoruesi në app-in celular?",
+  model: "Çfarë objekti ose skene dëshiron të krijosh në 3D?",
+  video: "Cila është tema e videos dhe çfarë do që të kuptojë shikuesi në fund?",
+};
+
+type Session = { session_token?: string; role?: string; error?: string };
+type PlanReply = { plan?: StudioPlan; usage?: { totalTokens?: number | null }; error?: string };
+function problem(error: unknown, fallback: string) {
+  if (error && typeof error === "object" && "message" in error && typeof error.message === "string") return error.message;
+  return fallback;
+}
+async function invokeProblem(error: unknown, fallback: string) {
+  const ctx = error && typeof error === "object" && "context" in error ? error.context : undefined;
+  if (ctx instanceof Response) {
+    const data = await ctx.clone().json().catch(() => null);
+    if (typeof data?.error === "string") return data.error;
+  }
+  return problem(error, fallback);
+}
+
+export default function LeahStudio() {
+  const { workspace, loading } = useWorkspace();
+  const { user, loading: authLoading } = useAuth();
+  return <DashboardLayout>
+    {loading || authLoading ? <p role="status" className="p-6">Po hapet Studio…</p>
+      : workspace?.id && user ? <WorkspaceStudio key={workspace.id + user.id} workspaceId={workspace.id} />
+        : <div className="mx-auto max-w-3xl p-6"><Link to="/leah" className="underline">Hap LEAH dhe zgjidh biznesin për projektin.</Link></div>}
+  </DashboardLayout>;
+}
+
+function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
+  const [params, setParams] = useSearchParams();
+  const id = params.get("project");
+  const requestedKind = params.get("new");
+  const hasPublicAsset = params.get("publicAsset") === "1";
+  const navigationState = useLocation().state as { brief?: unknown } | null;
+  const suppliedBrief = typeof navigationState?.brief === "string" ? navigationState.brief.slice(0, 1800) : "";
+  const [rows, setRows] = useState<StudioSummary[]>([]);
+  const [record, setRecord] = useState<StudioRecord | null>(null);
+  const [kind, setKind] = useState<StudioKind>(isStudioKind(requestedKind) ? requestedKind : "website");
+  const [title, setTitle] = useState("");
+  const [draft, setDraft] = useState<StudioBrief>(() => empty(suppliedBrief));
+  const [session, setSession] = useState("");
+  const [message, setMessage] = useState("");
+  const [problemText, setProblemText] = useState("");
+  const [listError, setListError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [sessionError, setSessionError] = useState("");
+  const [loadingProject, setLoadingProject] = useState(Boolean(id));
+  const [working, setWorking] = useState<"ai" | "save" | null>(null);
+  const [question, setQuestion] = useState("");
+  const [loadedLocation, setLoadedLocation] = useState<string | null>(null);
+  const nextLocation = id ?? `new:${requestedKind ?? ""}:${suppliedBrief}:${hasPublicAsset}`;
+  const currentLocation = useRef(nextLocation);
+  currentLocation.current = nextLocation;
+  const savedNavigation = useRef<string | null>(null);
+  const requestBusy = useRef(false);
+  // A workspace switch remounts this component; pending responses cannot edit the new workspace.
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  useEffect(() => {
+    let active = true;
+    void listStudioProjects(workspaceId).then((data) => { if (active) setRows(data); })
+      .catch((error) => { if (active) setListError(problem(error, "Projektet nuk u ngarkuan.")); });
+    void supabase.functions.invoke<Session>("leah-session", { body: { workspace_id: workspaceId, mode: "direct" } }).then(async ({ data, error }) => {
+      if (!active) return;
+      if (data?.session_token && ["owner", "admin", "super_admin"].includes(data.role ?? "")) setSession(data.session_token);
+      else {
+        const detail = data?.error ?? await invokeProblem(error, "Projekti mund të redaktohet manualisht. Gjenerimi kërkon një sesion aktiv LEAH.");
+        if (active) setSessionError(detail);
+      }
+    }).catch((error) => { if (active) setSessionError(problem(error, "Nuk u hap sesioni LEAH.")); });
+    return () => { active = false; };
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (savedNavigation.current === nextLocation) {
+      savedNavigation.current = null;
+      setLoadedLocation(nextLocation);
+      return;
+    }
+    let active = true;
+    setProblemText(""); setLoadError(""); setMessage(""); setQuestion("");
+    if (id) {
+      setLoadingProject(true);
+      void getStudioProject(workspaceId, id).then((data) => {
+        if (!active) return;
+        setRecord(data); setKind(data.kind); setTitle(data.title); setDraft(data.current);
+        setLoadedLocation(nextLocation);
+      }).catch((error) => {
+        if (active) { setRecord(null); setLoadError(problem(error, "Projekti nuk u hap.")); }
+      }).finally(() => { if (active) setLoadingProject(false); });
+    } else {
+      setLoadingProject(false); setRecord(null);
+      setKind(isStudioKind(requestedKind) ? requestedKind : "website");
+      setTitle("");
+      const next = empty(suppliedBrief);
+      if (hasPublicAsset && requestedKind === "video") {
+        try {
+          const asset: unknown = JSON.parse(sessionStorage.getItem(STUDIO_ASSET_SELECTION) ?? "null");
+          if (permittedAsset(asset)) {
+            next.value = { scenes: [{ id: crypto.randomUUID(), duration: asset.kind === "video" ? 3 : 5, start: 0, caption: "", asset }] };
+          }
+          // Keep it until a save or route change so sign-in or an accidental reload
+          // does not lose the selection within the active browser tab.
+        } catch { setProblemText("Materiali nuk u hap. Kërkoje nga redaktuesi i videos."); }
+      }
+      setDraft(next); setLoadedLocation(nextLocation);
+    }
+    return () => { active = false; };
+  }, [workspaceId, id, requestedKind, hasPublicAsset, suppliedBrief, nextLocation]);
+
+  const navigationPending = loadedLocation !== nextLocation;
+  const dirty = record
+    ? JSON.stringify(draft) !== JSON.stringify(record.current) || title !== record.title
+    : Boolean(title || draft.brief || draft.clarification || Object.keys(draft.value).length);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  async function save() {
+    if (requestBusy.current || navigationPending) return;
+    const origin = nextLocation;
+    requestBusy.current = true;
+    setWorking("save"); setProblemText("");
+    try {
+      const ready = await saveStudioProject(workspaceId, kind, title, draft, record);
+      if (!mounted.current || currentLocation.current !== origin) return;
+      setRecord(ready); setTitle((current) => current === title ? ready.title : current);
+      setDraft((current) => current === draft ? ready.current : current);
+      setRows((all) => [ready, ...all.filter((p) => p.id !== ready.id)].slice(0, 60));
+      setListError(""); setMessage(`U ruajt versioni ${ready.version}.`);
+      if (!record) {
+        if (hasPublicAsset) { try { sessionStorage.removeItem(STUDIO_ASSET_SELECTION); } catch { /* private mode */ } }
+        savedNavigation.current = ready.id; setParams({ project: ready.id }, { replace: true });
+      }
+    } catch (error) {
+      if (mounted.current && currentLocation.current === origin) setProblemText(problem(error, "Projekti nuk u ruajt."));
+    } finally {
+      requestBusy.current = false;
+      if (mounted.current) setWorking(null);
+    }
+  }
+
+  async function generate() {
+    if (kind === "photo" || !session || requestBusy.current || navigationPending) return;
+    if (draft.brief.trim().length < 8) {
+      setQuestion(blankQuestion[kind]);
+      return;
+    }
+    if (question && !draft.clarification.trim()) return;
+    const origin = nextLocation;
+    requestBusy.current = true;
+    setWorking("ai"); setProblemText(""); setMessage("");
+    try {
+      const { data, error } = await supabase.functions.invoke<PlanReply>("leah-chat", {
+        body: { action: "studio_plan", kind, user: draft.brief.trim(), clarification: draft.clarification.trim(),
+          draft: { webSpec: draft.value.webSpec, modelScene: draft.value.modelScene, videoPlan: draft.value.videoPlan } },
+        headers: { "X-Leah-Session": session },
+      });
+      if (!mounted.current || currentLocation.current !== origin) return;
+      if (error || !data?.plan) throw new Error(data?.error ?? await invokeProblem(error, "LEAH nuk krijoi një draft të përdorshëm."));
+      if (!mounted.current || currentLocation.current !== origin) return;
+      if (data.plan.type === "question") {
+        setQuestion(data.plan.question);
+        return;
+      }
+      const draftPlan = data.plan;
+      setDraft((existing) => ({ ...existing, value: { ...existing.value, ...draftPlan.patch } }));
+      setTitle((existing) => existing || draftPlan.title);
+      setQuestion("");
+      setMessage(`Drafti është gati për redaktim.${data.usage?.totalTokens == null ? "" : ` Tokenë: ${data.usage.totalTokens}.`}`);
+    } catch (error) {
+      if (mounted.current && currentLocation.current === origin) setProblemText(problem(error, "Gjenerimi dështoi."));
+    } finally {
+      requestBusy.current = false;
+      if (mounted.current) setWorking(null);
+    }
+  }
+
+  function changeValue(value: Record<string, unknown>) {
+    setDraft((d) => ({ ...d, value }));
+  }
+
+  return <div className="mx-auto grid max-w-[92rem] gap-4 px-3 py-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
+    <aside className="space-y-4 self-start rounded-xl border bg-card p-4">
+      <Link to="/leah" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"><ArrowLeft className="size-4" /> LEAH Chat</Link>
+      <h2 className="flex items-center gap-2 font-semibold"><FolderOpen className="size-4 text-primary" /> Projektet e mia</h2>
+      {listError && <p role="alert" className="text-sm text-destructive">{listError}</p>}
+      <div className="max-h-[22rem] overflow-auto">
+        <StudioProjectList rows={rows} activeId={id ?? undefined} keepDraft={dirty} />
+      </div>
+      <div className="grid grid-cols-2 gap-1 border-t pt-3 lg:grid-cols-1" aria-label="Projekte të reja">
+        {STUDIO_KINDS.map((k) => <Link key={k} to={`/leah/studio?new=${k}`}
+          onClick={(event) => {
+            if (dirty && !window.confirm("Ke ndryshime të paruajtura. Të hapet një projekt i ri?")) { event.preventDefault(); return; }
+            if (!id && requestedKind === k && !suppliedBrief && !hasPublicAsset) {
+              event.preventDefault(); setTitle(""); setDraft(empty()); setMessage(""); setQuestion(""); setProblemText("");
+            }
+          }}
+          className="rounded px-2 py-1.5 text-sm hover:bg-muted">+ {studioLabels[k]}</Link>)}
+      </div>
+      <Link to="/leah/materiale" className="inline-flex items-center gap-2 text-sm text-primary"><Search className="size-4" /> Kërko materiale publike</Link>
+    </aside>
+    <main className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div><h1 className="flex items-center gap-2 text-2xl font-semibold"><Sparkles className="size-5 text-primary" /> LEAH Studio</h1>
+          <p className="text-sm text-muted-foreground">{studioLabels[kind]}{record ? ` · versioni ${record.version}` : " · draft privat"}</p></div>
+        <Button disabled={Boolean(working) || loadingProject || navigationPending || Boolean(loadError)} onClick={() => void save()}>
+          {working === "save" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Save className="mr-2 size-4" />}
+          {record ? "Ruaj ndryshimet" : "Ruaj projektin"}
+        </Button>
+      </div>
+      {loadError ? <p role="alert" className="rounded border border-destructive p-3 text-destructive">{loadError}</p>
+        : loadingProject || navigationPending ? <p role="status">Po ngarkohet projekti…</p> : <>
+          <section className="space-y-3 rounded-xl border bg-card p-4">
+            <label className="block space-y-1 text-sm"><span>Titulli i projektit</span><Input maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={studioLabels[kind]} /></label>
+            <label className="block space-y-1 text-sm"><span>Përshkrimi për LEAH</span>
+              <Textarea maxLength={1800} value={draft.brief} placeholder={hints[kind]} onChange={(e) => setDraft((d) => ({ ...d, brief: e.target.value }))} />
+            </label>
+            {question && <div className="rounded-lg border p-3">
+              <label className="space-y-1 text-sm"><span className="block font-medium">LEAH pyet: {question}</span>
+                <Textarea maxLength={1200} value={draft.clarification} onChange={(e) => setDraft((d) => ({ ...d, clarification: e.target.value }))} />
+              </label>
+            </div>}
+            {kind !== "photo" && <div className="flex flex-wrap items-center gap-3">
+              <Button variant="secondary" disabled={!session || Boolean(working) || Boolean(question && !draft.clarification.trim() && draft.brief.trim().length >= 8)}
+                onClick={() => {
+                  if (draft.brief.trim().length < 8 && draft.clarification.trim().length >= 8) {
+                    setDraft((d) => ({ ...d, brief: d.clarification, clarification: "" })); setQuestion(""); return;
+                  }
+                  void generate();
+                }}>
+                {working === "ai" && <Loader2 className="mr-2 size-4 animate-spin" />}
+                {question ? (draft.brief.trim().length < 8 ? "Përdor përgjigjen" : "Vazhdo me përgjigjen") : "Përgatit draft me LEAH"}
+              </Button>
+              <span className="text-xs text-muted-foreground">Ruajtja dhe redaktimi manual nuk konsumojnë tokenë AI.</span>
+            </div>}
+            {sessionError && <p className="text-xs text-muted-foreground">{sessionError}</p>}
+            {problemText && <p role="alert" className="text-sm text-destructive">{problemText}</p>}
+            {message && <p role="status" className="text-sm text-primary">{message}</p>}
+          </section>
+          <section className="rounded-xl border bg-card p-4">
+            <Suspense fallback={<p role="status">Po hapet redaktuesi…</p>}>
+              {kind === "video" ? <VideoStudioPanel value={draft.value} onChange={changeValue} brief={draft.brief} />
+                : kind === "photo" ? <PhotoStudioPanel value={draft.value} onChange={changeValue} brief={draft.brief} workspaceId={workspaceId} sessionToken={session || undefined} />
+                : kind === "model" ? <ModelStudioPanel value={draft.value} onChange={changeValue} brief={draft.brief} />
+                : <WebStudioPanel kind={kind} projectId={record?.id} value={draft.value} onChange={changeValue} />}
+            </Suspense>
+          </section>
+          {Boolean(record?.previous.length) && <details className="space-y-2 rounded-xl border bg-card p-4">
+            <summary className="cursor-pointer text-sm font-medium"><History className="mr-2 inline size-4" /> Versionet e mëparshme</summary>
+            <p className="text-xs text-muted-foreground">Rikthimi hap një draft. Versioni aktual ruhet në historik kur klikon Ruaj.</p>
+            <ul className="space-y-1">{record?.previous.map((revision) => <li key={revision.version}>
+              <button type="button" className="rounded px-2 py-1 text-sm underline-offset-4 hover:underline" onClick={() => {
+                if (dirty && !window.confirm("Të zëvendësohen ndryshimet e paruajtura?")) return;
+                setTitle(revision.title); setDraft(revision.current); setMessage(`Versioni ${revision.version} u hap si draft.`);
+              }}>v{revision.version} · {revision.title}</button>
+            </li>)}</ul>
+          </details>}
+        </>}
+    </main>
+  </div>;
+}

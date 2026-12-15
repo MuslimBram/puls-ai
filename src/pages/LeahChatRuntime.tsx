@@ -4,7 +4,7 @@ import { useTr } from "@/lib/uiSq";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
@@ -73,6 +73,7 @@ async function functionError(error: unknown, fallback: string) {
 }
 
 export default function LeahChatRuntime() {
+  const navigate = useNavigate();
   const { workspace, workspaces, loading: workspaceLoading, switchWorkspace } = useWorkspace();
   const { user, loading: authLoading } = useAuth();
   const [session, setSession] = useState<string | null>(null);
@@ -312,6 +313,10 @@ ${p.text}`).join("\n\n---\n\n");
     site: "Create a multi-page site (structure and content of each page) for: ",
   };
   const startOutput = (kind: LeahOutputKind) => {
+    if (kind === "page" || kind === "site") {
+      navigate("/leah/studio?new=website", { state: { brief: input.trim().slice(0, 1800) } });
+      return;
+    }
     setMode("text");
     setInput(tr(OUTPUT_PROMPTS[kind]));
     window.setTimeout(() => textareaRef.current?.focus(), 0);
@@ -508,7 +513,7 @@ ${p.text}`).join("\n\n---\n\n");
   };
 
   return <DashboardLayout>
-    {isAdmin && <WorkPanelPortal><LeahWorkPanel images={panelImages} latestText={latestText} attachmentNames={attachments.map((a) => a.name)} onAttach={attachAnnotation} /></WorkPanelPortal>}
+    {isAdmin && <WorkPanelPortal><LeahWorkPanel images={panelImages} latestText={latestText} attachmentNames={attachments.map((a) => a.name)} onAttach={attachAnnotation} workspaceId={workspace?.id} /></WorkPanelPortal>}
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 lg:h-[calc(100dvh-7rem)] lg:flex-row">
     {isAdmin && <LeahSidebar threads={threads} activeId={threadId} onOpen={(id) => void openThread(id)} onNew={newThread} onRename={renameThread} onDelete={deleteThread} onPin={pinThread} onArchive={archiveThread} onShare={shareThread} onDownload={downloadThread} />}
     <div className="flex min-w-0 flex-1 flex-col gap-4 lg:min-h-0">
@@ -517,7 +522,10 @@ ${p.text}`).join("\n\n---\n\n");
           <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Sparkles className="h-6 w-6 text-primary" />LEAH</h1>
           <p className="mt-1 text-sm text-muted-foreground">{tr("LEAH is orchestrated by the main Pulse AI for connections, files and controlled generation.")}</p>
         </div>
-        {isAdmin && <LeahCreateMenus onCreate={startOutput} onPickFiles={uploadFiles} />}
+        {isAdmin && <div className="flex flex-wrap items-center justify-end gap-2">
+          <Link to="/leah/studio" className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted"><LibraryBig className="h-4 w-4" />Studio</Link>
+          <LeahCreateMenus onCreate={startOutput} onPickFiles={uploadFiles} />
+        </div>}
       </div>
       {error && /entitlement (is not active|has expired)/i.test(error) && workspace?.id
         ? <LeahBillingCard workspaceId={workspace.id} reason={error} />

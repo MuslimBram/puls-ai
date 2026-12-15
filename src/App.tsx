@@ -69,6 +69,9 @@ const SessionSecurity = lazy(() => import("./pages/SessionSecurity"));
 const LeahProviderSettings = lazy(() => import("./pages/LeahProviderSettings"));
 const LeahPlugins = lazy(() => import("./pages/LeahPlugins"));
 const LeahChatRuntime = lazy(() => import("./pages/LeahChatRuntime"));
+const LeahStudio = lazy(() => import("./pages/LeahStudio"));
+const LeahStudioMaterials = lazy(() => import("./pages/LeahStudioMaterials"));
+const WebStudioPublic = lazy(() => import("./pages/WebStudioPublic"));
 const CRM = lazy(() => import("./pages/CRM"));
 const Helpdesk = lazy(() => import("./pages/Helpdesk"));
 const BroadcastMessaging = lazy(() => import("./pages/BroadcastMessaging"));
@@ -307,6 +310,9 @@ const App = () => (
                 <Route path="/partner" element={<ProtectedPage><PartnerDashboard /></ProtectedPage>} />
                 <Route path="/session-security" element={<ProtectedPage><SessionSecurity /></ProtectedPage>} />
                 <Route path="/leah" element={<ProtectedPage><LeahChatRuntime /></ProtectedPage>} />
+                <Route path="/leah/studio" element={<ProtectedPage><LeahStudio /></ProtectedPage>} />
+                <Route path="/leah/materiale" element={<Suspense fallback={<LazyFallback />}><LeahStudioMaterials /></Suspense>} />
+                <Route path="/leah-site/:slug" element={<Suspense fallback={<LazyFallback />}><WebStudioPublic /></Suspense>} />
                 <Route path="/leah/providers" element={<ProtectedPage><LeahProviderSettings /></ProtectedPage>} />
                 <Route path="/leah/plugins" element={<AdminPage><LeahPlugins /></AdminPage>} />
                 {/* Rikthyer: këto rrugë u hoqën gabimisht më 2026-09-05 (commit 9cea05b5) – faqet dhe menuja ekzistonin */}

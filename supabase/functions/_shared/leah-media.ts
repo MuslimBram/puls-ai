@@ -94,6 +94,36 @@ async function cloudflareRun(model: string, input: unknown) {
   return (await readJson(r, "cloudflare"))?.result;
 }
 
+// The Studio sends a downscaled JPEG of the editable preview, not a remote URL.
+function editInput(value: unknown): Uint8Array | null {
+  if (typeof value !== "string" || value.length < 8 || value.length > 1_400_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
+  try {
+    const bytes = b64bytes(value);
+    return bytes.length <= 1_048_576 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 ? bytes : null;
+  } catch { return null; }
+}
+
+function imageEditAttempt(prompt: string, image: Uint8Array, key: string): Attempt {
+  const model = "gpt-image-1-mini";
+  return { provider: "openai", model, run: async () => {
+    const form = new FormData();
+    form.set("model", model);
+    form.set("prompt", prompt);
+    form.set("image", new Blob([new Uint8Array(image).buffer], { type: "image/jpeg" }), "source.jpg");
+    form.set("n", "1");
+    form.set("quality", "low");
+    form.set("size", "auto");
+    const response = await fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST", headers: { Authorization: `Bearer ${key}` },
+      body: form, signal: AbortSignal.timeout(100_000),
+    });
+    const result = await readJson(response, "openai");
+    const data: unknown = result?.data?.[0]?.b64_json;
+    if (typeof data !== "string" || !data || data.length > 12_000_000) throw new Error("Invalid edited image");
+    return { bytes: b64bytes(data), type: "image/png" };
+  } };
+}
+
 // ---- Provider chains ----
 function imageAttempts(prompt: string): Attempt[] {
   const list: Attempt[] = [];
@@ -291,10 +321,42 @@ export async function handleLeahMedia(client: Db, session: MediaSession, body: R
     const prompt = typeof media.prompt === "string" ? media.prompt.trim() : "";
     if (prompt.length < 2 || prompt.length > (kind === "voice" ? 4000 : 2000)) return [400, { error: "Prompt is required (2–2000 characters; voice up to 4000)" }];
 
+    const editing = Object.hasOwn(media, "image_edit");
+    // Dedicated opt-in; one provider/model/attempt and no silent retries.
+    const editKey = editing ? env("LEAH_STUDIO_IMAGE_EDIT_OPENAI_KEY") : "";
+    if (editing && !editKey) return [503, { error: "Studio image editing is not enabled" }];
+    const source = editing && kind === "image" ? editInput(media.image_edit) : null;
+    if (editing && !source) return [400, { error: "A JPEG up to 1 MB is required for image editing" }];
+
     const since = new Date(Date.now() - 864e5).toISOString();
-    const { count } = await db.from("leah_media_jobs").select("id", { count: "exact", head: true })
+    const { count, error: countError } = await db.from("leah_media_jobs").select("id", { count: "exact", head: true })
       .eq("user_id", session.userId).eq("kind", kind).gte("created_at", since);
+    if (editing && countError) return [503, { error: "Unable to verify image quota" }];
     if ((count ?? 0) >= DAILY_LIMIT[kind]) return [429, { error: `Daily ${kind} limit reached (${DAILY_LIMIT[kind]})` }];
+
+    if (source) {
+      // Keep the user's draft photo and prompt out of the workspace chat,
+      // shared attachment storage, and shared history. Record just quota/job status.
+      const attempt = imageEditAttempt(prompt, source, editKey);
+      const { data: entry, error: createError } = await db.from("leah_media_jobs").insert({
+        workspace_id: session.workspaceId, user_id: session.userId, thread_id: null,
+        kind: "image", prompt: "LEAH Studio image edit", provider: attempt.provider, model: attempt.model, status: "running",
+      }).select("id").single();
+      if (createError || !entry) return [503, { error: "Could not start Studio image edit" }];
+      try {
+        const file = await attempt.run();
+        if (!file.bytes.length || file.bytes.length > 4 * 1024 * 1024) throw new Error("Image output is oversized");
+        let binary = "";
+        for (let offset = 0; offset < file.bytes.length; offset += 0x4000) {
+          binary += String.fromCharCode(...file.bytes.subarray(offset, offset + 0x4000));
+        }
+        const result = await update(entry.id, { status: "succeeded", error: null });
+        return [200, { id: result.id, kind: "image", status: "succeeded", image_base64: btoa(binary) }];
+      } catch {
+        await update(entry.id, { status: "failed", error: "Studio image edit failed" }).catch(() => undefined);
+        return [502, { error: "Studio image edit failed" }];
+      }
+    }
 
     let threadId: string | null = null;
     if (typeof body.thread_id === "string" && /^[0-9a-f-]{36}$/i.test(body.thread_id)) {

@@ -1,0 +1,106 @@
+import { useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { WebStudioView } from "./WebStudioView";
+import { exportExpoProject } from "./webStudioExpoZip";
+import { readWebSpec, type WebSpec, type WebStudioKind } from "./webStudioSpec";
+
+type Props = { kind: WebStudioKind; projectId?: string; value: Record<string, unknown>; onChange: (value: Record<string, unknown>) => void };
+type Publication = { published: boolean; slug?: string; version?: number };
+const inputClass = "w-full rounded-md border bg-background px-3 py-2 text-sm";
+const buttonClass = "rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-50";
+
+export function WebStudioPanel({ kind, projectId, value, onChange }: Props) {
+  const { workspace } = useWorkspace();
+  const workspaceId = workspace?.id;
+  const spec = readWebSpec(value.webSpec);
+  const set = (next: Partial<WebSpec>) => onChange({ ...value, webSpec: readWebSpec({ ...spec, ...next }) });
+  const [publishing, setPublishing] = useState(false);
+  const [error, setError] = useState("");
+  const [publication, setPublication] = useState<Publication | null>(null);
+  const [confirmation, setConfirmation] = useState<"publish" | "unpublish" | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setPublication(null);
+    if (!workspaceId || !projectId || kind === "app") return;
+    void supabase.rpc("leah_studio_manage_publication" as never, {
+      p_workspace: workspaceId, p_project: projectId, p_action: "status",
+    } as never).then(({ data, error }) => {
+      if (active && !error) setPublication(data as Publication);
+    });
+    return () => { active = false; };
+  }, [workspaceId, projectId, kind]);
+
+  async function changePublication(action: "publish" | "unpublish") {
+    if (!workspaceId || !projectId) return;
+    setPublishing(true);
+    setConfirmation(null);
+    setError("");
+    try {
+      const { data, error } = await supabase.rpc("leah_studio_manage_publication" as never, {
+        p_workspace: workspaceId, p_project: projectId, p_action: action, p_kind: kind,
+        ...(action === "publish" ? { p_spec: spec } : {}),
+      } as never);
+      if (error) throw error;
+      setPublication(data as Publication);
+    } catch {
+      setError("Publikimi nuk u ndryshua. Kontrollo nëse ke rolin e pronarit ose administratorit dhe provo përsëri.");
+    } finally { setPublishing(false); }
+  }
+
+  function downloadApp() {
+    const objectUrl = URL.createObjectURL(new Blob([exportExpoProject(spec)], { type: "application/zip" }));
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = "leah-expo-app.zip";
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+
+  return <div className="space-y-4">
+    <label className="block text-sm">Titulli<input className={inputClass} value={spec.title} maxLength={100} onChange={event => set({ title: event.target.value })} /></label>
+    <label className="block text-sm">Përmbledhja<textarea className={inputClass} value={spec.summary} maxLength={600} onChange={event => set({ summary: event.target.value })} /></label>
+    <label className="flex items-center gap-3 text-sm">Ngjyra dalluese<input type="color" value={spec.accent} onChange={event => set({ accent: event.target.value })} /></label>
+    {spec.sections.map((section, index) => <fieldset key={index} className="space-y-1 rounded-md border p-3">
+      <legend className="text-sm">Seksioni {index + 1}</legend>
+      <label className="block text-xs">Titulli i seksionit<input className={inputClass} value={section.heading} maxLength={100} onChange={event => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, heading: event.target.value } : s) })} /></label>
+      <label className="block text-xs">Përmbajtja<textarea className={inputClass} value={section.body} maxLength={1400} onChange={event => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, body: event.target.value } : s) })} /></label>
+      <button type="button" className={buttonClass} onClick={() => set({ sections: spec.sections.filter((_, i) => i !== index) })}>Hiq seksionin {index + 1}</button>
+    </fieldset>)}
+    <button type="button" className={buttonClass} disabled={spec.sections.length >= 8} onClick={() => set({ sections: [...spec.sections, { heading: "", body: "" }] })}>Shto seksion</button>
+    {kind !== "website" && <label className="block text-sm">Detyrat interaktive (një për rresht, deri në 12)
+      <TaskInput items={spec.items} onCommit={items => set({ items })} />
+    </label>}
+    <details className="rounded-md border">
+      <summary className="cursor-pointer p-3 text-sm font-semibold">Parapamja</summary>
+      <WebStudioView spec={spec} interactive={kind !== "website"} />
+    </details>
+    {kind === "app" ? <div className="space-y-2">
+      <button type="button" className={buttonClass} onClick={downloadApp} disabled={!spec.title.trim()}>Shkarko projektin Expo (.zip)</button>
+      <p className="text-xs text-muted-foreground">Hape ZIP-in dhe ndiq udhëzimet në README. Ky është projekt për Android/iOS, jo aplikacion i nënshkruar apo i publikuar në dyqane.</p>
+    </div> : <div className="space-y-2">
+      {publication?.published && publication.slug && <p className="text-sm"><a className="underline" href={`/leah-site/${publication.slug}`} target="_blank" rel="noopener noreferrer">Hap faqen publike</a> · Versioni {publication.version}</p>}
+      {confirmation ? <div className="space-y-2 rounded-md border p-3 text-sm">
+        <p>{confirmation === "publish" ? "Titulli, përmbajtja dhe lista e detyrave do të jenë publike. Mos përfshi të dhëna private." : "Lidhja publike nuk do ta shfaqë më këtë version."}</p>
+        <button type="button" className={buttonClass} onClick={() => void changePublication(confirmation)}>Konfirmo</button>
+        <button type="button" className={buttonClass} onClick={() => setConfirmation(null)}>Anulo</button>
+      </div> : <>
+        <button type="button" className={buttonClass} disabled={!projectId || !spec.title.trim() || publishing} onClick={() => setConfirmation("publish")}>{publication?.published ? "Përditëso versionin publik" : "Publiko në internet"}</button>
+        {publication?.published && <button type="button" className={buttonClass} disabled={publishing} onClick={() => setConfirmation("unpublish")}>Hiq nga publikimi</button>}
+      </>}
+      {!projectId && <p className="text-xs text-muted-foreground">Ruaje projektin para se ta publikosh.</p>}
+      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+    </div>}
+  </div>;
+}
+function TaskInput({ items, onCommit }: { items: string[]; onCommit: (value: string[]) => void }) {
+  const [draft, setDraft] = useState(items.join("\n"));
+  const persisted = items.join("\n");
+  useEffect(() => { setDraft(persisted); }, [persisted]);
+  return <textarea className={inputClass} value={draft} maxLength={1450} onChange={event => setDraft(event.target.value)} onBlur={() => {
+    const lines = draft.split(/\r?\n/).map(s => s.trim()).filter(Boolean).slice(0, 12).map(s => s.slice(0, 120));
+    setDraft(lines.join("\n"));
+    if (lines.join("\n") !== persisted) onCommit(lines);
+  }} />;
+}
