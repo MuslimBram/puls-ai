@@ -15,7 +15,7 @@ describe("LEAH bounded brief planner", () => {
     } };
     const plan = parseStudioPlan("website", JSON.stringify(value), false);
     expect(plan).toMatchObject({ type: "draft", title: "Test", patch: { webSpec: {
-      title: "Our project", accent: "#335577", sections: Array(8).fill({ heading: "A", body: "B" }), items: [],
+      title: "Our project", accent: "#335577", sections: Array(8).fill({ eyebrow: "", heading: "A", body: "B", bullets: [] }), items: [],
     } } });
     expect(JSON.stringify(plan)).not.toMatch(/javascript|script|url\(/);
   });
@@ -36,5 +36,12 @@ describe("LEAH bounded brief planner", () => {
   it("rejects tool or prose output instead of retrying with another provider", () => {
     expect(parseStudioPlan("app", "Done, I published it.", true)).toBeNull();
     expect(parseStudioPlan("video", '{"tool":"publish"}', true)).toBeNull();
+  });
+  it("requests a professional conversion structure without allowing invented claims", () => {
+    const prompt = planSystem("website", false, "Albanian");
+    expect(prompt).toContain("senior UX writer and conversion designer");
+    expect(prompt).toContain("fake testimonials");
+    expect(prompt).toContain("primary CTA");
+    expect(prompt).toContain("in Albanian");
   });
 });

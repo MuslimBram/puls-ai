@@ -61,14 +61,22 @@ export function WebStudioPanel({ kind, projectId, value, onChange }: Props) {
   return <div className="space-y-4">
     <label className="block text-sm">Titulli<input className={inputClass} value={spec.title} maxLength={100} onChange={event => set({ title: event.target.value })} /></label>
     <label className="block text-sm">Përmbledhja<textarea className={inputClass} value={spec.summary} maxLength={600} onChange={event => set({ summary: event.target.value })} /></label>
+    <div className="grid gap-3 sm:grid-cols-3">
+      <label className="block text-sm">Etiketa hyrëse<input className={inputClass} value={spec.badge} maxLength={70} onChange={event => set({ badge: event.target.value })} /></label>
+      <label className="block text-sm">Butoni kryesor<input className={inputClass} value={spec.primaryCta} maxLength={50} onChange={event => set({ primaryCta: event.target.value })} /></label>
+      <label className="block text-sm">Butoni dytësor<input className={inputClass} value={spec.secondaryCta} maxLength={50} onChange={event => set({ secondaryCta: event.target.value })} /></label>
+    </div>
     <label className="flex items-center gap-3 text-sm">Ngjyra dalluese<input type="color" value={spec.accent} onChange={event => set({ accent: event.target.value })} /></label>
     {spec.sections.map((section, index) => <fieldset key={index} className="space-y-1 rounded-md border p-3">
       <legend className="text-sm">Seksioni {index + 1}</legend>
+      <label className="block text-xs">Etiketa e vogël<input className={inputClass} value={section.eyebrow} maxLength={60} onChange={event => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, eyebrow: event.target.value } : s) })} /></label>
       <label className="block text-xs">Titulli i seksionit<input className={inputClass} value={section.heading} maxLength={100} onChange={event => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, heading: event.target.value } : s) })} /></label>
       <label className="block text-xs">Përmbajtja<textarea className={inputClass} value={section.body} maxLength={1400} onChange={event => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, body: event.target.value } : s) })} /></label>
+      <label className="block text-xs">Pikat kryesore (një për rresht)<textarea className={inputClass} value={section.bullets.join("\n")} maxLength={700} onChange={event => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, bullets: event.target.value.split(/\r?\n/).map(v => v.trim()).filter(Boolean).slice(0, 5) } : s) })} /></label>
       <button type="button" className={buttonClass} onClick={() => set({ sections: spec.sections.filter((_, i) => i !== index) })}>Hiq seksionin {index + 1}</button>
     </fieldset>)}
-    <button type="button" className={buttonClass} disabled={spec.sections.length >= 8} onClick={() => set({ sections: [...spec.sections, { heading: "", body: "" }] })}>Shto seksion</button>
+    <button type="button" className={buttonClass} disabled={spec.sections.length >= 8} onClick={() => set({ sections: [...spec.sections, { eyebrow: "", heading: "", body: "", bullets: [] }] })}>Shto seksion</button>
+    <label className="block text-sm">Teksti përmbyllës<input className={inputClass} value={spec.footer} maxLength={180} onChange={event => set({ footer: event.target.value })} /></label>
     {kind !== "website" && <label className="block text-sm">Detyrat interaktive (një për rresht, deri në 12)
       <TaskInput items={spec.items} onCommit={items => set({ items })} />
     </label>}

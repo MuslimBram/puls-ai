@@ -12,7 +12,7 @@ const slug = "0123456789abcdef0123456789abcdef";
 const spec = { title: "LEAH provë", summary: "<script>not code</script>", sections: [], items: ["Detyrë"], accent: "#395678" };
 
 describe("LEAH website and app studio", () => {
-  beforeEach(() => { rpc.mockReset(); localStorage.clear(); });
+  beforeEach(() => { rpc.mockReset(); window.localStorage.clear(); });
   it("publishes only after confirmation and can revoke the same public link", async () => {
     rpc.mockImplementation(async (_method, args) => ({ data: args.p_action === "publish" ? { published: true, slug, version: 1 } : { published: false }, error: null }));
     render(<WebStudioPanel kind="website" value={{ webSpec: spec, draftOnly: "private" }} projectId="test-project" onChange={() => {}} />);
@@ -20,9 +20,9 @@ describe("LEAH website and app studio", () => {
     expect(rpc.mock.calls.map(([, args]) => args.p_action)).not.toContain("publish");
     fireEvent.click(screen.getByRole("button", { name: "Konfirmo" }));
     expect(await screen.findByRole("link", { name: "Hap faqen publike" })).toHaveAttribute("href", "/leah-site/" + slug);
-    expect(rpc).toHaveBeenCalledWith("leah_studio_manage_publication", {
-      p_action: "publish", p_kind: "website", p_project: "test-project", p_workspace: "test-workspace", p_spec: spec,
-    });
+    expect(rpc).toHaveBeenCalledWith("leah_studio_manage_publication", expect.objectContaining({
+      p_action: "publish", p_kind: "website", p_project: "test-project", p_workspace: "test-workspace", p_spec: expect.objectContaining(spec),
+    }));
     fireEvent.click(screen.getByRole("button", { name: "Hiq nga publikimi" }));
     fireEvent.click(screen.getByRole("button", { name: "Konfirmo" }));
     await waitFor(() => expect(screen.queryByRole("link", { name: "Hap faqen publike" })).not.toBeInTheDocument());
@@ -33,7 +33,7 @@ describe("LEAH website and app studio", () => {
       <Routes><Route path="/leah-site/:slug" element={<WebStudioPublic />} /></Routes>
     </MemoryRouter>);
     const first = page();
-    expect(await screen.findByText("<script>not code</script>")).toBeVisible();
+    expect((await screen.findAllByText("<script>not code</script>")).length).toBeGreaterThan(0);
     expect(first.container.querySelector("script")).toBeNull();
     expect(rpc).toHaveBeenCalledWith("leah_studio_public_read", { p_slug: slug });
     fireEvent.click(screen.getByRole("checkbox", { name: "Detyrë" }));
@@ -56,5 +56,15 @@ describe("LEAH website and app studio", () => {
     expect(normalized.items.length).toBe(12);
     expect(expoSource(normalized)).toContain(JSON.stringify(title));
     expect(expoSource(normalized)).toContain("from 'react-native'");
+  });
+  it("keeps professional hero and section fields bounded and renders them as text", () => {
+    const normalized = readWebSpec({
+      title: "Studio", badge: "Partneri juaj digjital", primaryCta: "Fillo projektin", secondaryCta: "Shiko punën",
+      footer: "Një hap i qartë drejt projektit tuaj.", sections: [{ eyebrow: "Shërbimet", heading: "Zgjidhje të qarta", body: "Përshkrim", bullets: Array(10).fill("Pikë konkrete") }],
+    });
+    expect(normalized.sections[0].bullets).toHaveLength(5);
+    render(<WebStudioPanel kind="website" value={{ webSpec: normalized }} onChange={() => {}} />);
+    expect(screen.getAllByText("Fillo projektin").length).toBeGreaterThan(1);
+    expect(screen.getByText("Partneri juaj digjital")).toBeInTheDocument();
   });
 });

@@ -1,5 +1,16 @@
 export type WebStudioKind = "website" | "webapp" | "app";
-export type WebSpec = { title: string; summary: string; accent: string; sections: { heading: string; body: string }[]; items: string[] };
+export type WebSection = { eyebrow: string; heading: string; body: string; bullets: string[] };
+export type WebSpec = {
+  title: string;
+  summary: string;
+  accent: string;
+  badge: string;
+  primaryCta: string;
+  secondaryCta: string;
+  footer: string;
+  sections: WebSection[];
+  items: string[];
+};
 const obj = (v: unknown): Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
 const txt = (v: unknown, max: number) => typeof v === "string" ? v.slice(0, max) : "";
 export function readWebSpec(value: unknown): WebSpec {
@@ -8,9 +19,18 @@ export function readWebSpec(value: unknown): WebSpec {
     title: txt(data.title, 100),
     summary: txt(data.summary, 600),
     accent: typeof data.accent === "string" && /^#[0-9a-f]{6}$/i.test(data.accent) ? data.accent : "#4f46e5",
+    badge: txt(data.badge, 70),
+    primaryCta: txt(data.primaryCta, 50),
+    secondaryCta: txt(data.secondaryCta, 50),
+    footer: txt(data.footer, 180),
     sections: Array.isArray(data.sections) ? data.sections.slice(0, 8).map(value => {
       const s = obj(value);
-      return { heading: txt(s.heading, 100), body: txt(s.body, 1400) };
+      return {
+        eyebrow: txt(s.eyebrow, 60),
+        heading: txt(s.heading, 100),
+        body: txt(s.body, 1400),
+        bullets: Array.isArray(s.bullets) ? s.bullets.slice(0, 5).map(v => txt(v, 140)).filter(v => v.trim()) : [],
+      };
     }) : [],
     items: Array.isArray(data.items) ? data.items.slice(0, 12).map(v => txt(v, 120)).filter(v => v.trim()) : [],
   };
@@ -25,13 +45,17 @@ const content = ${JSON.stringify(readWebSpec(spec), null, 2)};
 export default function App() {
   const [checked, setChecked] = useState({});
   return <ScrollView contentContainerStyle={{ padding: 24, paddingTop: 64, gap: 18, backgroundColor: '#ffffff', flexGrow: 1 }}>
-    <View style={{ borderLeftWidth: 5, borderLeftColor: content.accent, paddingLeft: 12 }}>
+    <View style={{ borderRadius: 24, backgroundColor: '#f8fafc', padding: 22 }}>
+      {!!content.badge && <Text style={{ color: content.accent, fontWeight: '700', marginBottom: 10 }}>{content.badge}</Text>}
       <Text accessibilityRole="header" style={{ fontSize: 32, fontWeight: 'bold', color: '#111827' }}>{content.title}</Text>
       <Text style={{ color: '#374151', marginTop: 8 }}>{content.summary}</Text>
+      {!!content.primaryCta && <View style={{ alignSelf: 'flex-start', marginTop: 18, borderRadius: 999, backgroundColor: content.accent, paddingHorizontal: 18, paddingVertical: 11 }}><Text style={{ color: '#ffffff', fontWeight: '700' }}>{content.primaryCta}</Text></View>}
     </View>
-    {content.sections.map((section, i) => <View key={i} style={{ gap: 6 }}>
+    {content.sections.map((section, i) => <View key={i} style={{ gap: 6, borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 18, padding: 18 }}>
+      {!!section.eyebrow && <Text style={{ color: content.accent, fontSize: 12, fontWeight: '700' }}>{section.eyebrow.toUpperCase()}</Text>}
       <Text accessibilityRole="header" style={{ fontSize: 22, color: '#111827' }}>{section.heading}</Text>
       <Text style={{ color: '#374151' }}>{section.body}</Text>
+      {section.bullets.map((bullet, j) => <Text key={j} style={{ color: '#111827' }}>✓ {bullet}</Text>)}
     </View>)}
     {content.items.map((item, i) => <Pressable key={i} accessibilityRole="checkbox" accessibilityState={{ checked: Boolean(checked[i]) }} onPress={() => setChecked(prev => ({ ...prev, [i]: !prev[i] }))}>
       <Text style={{ color: '#111827', fontSize: 17, paddingVertical: 10 }}>{checked[i] ? '☑ ' : '☐ '}{item}</Text>

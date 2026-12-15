@@ -227,7 +227,7 @@ serve(async (req) => {
       const result = await generateProvider({
         ...candidate, system: planSystem(kind, Boolean(clarification), languageName(body.language), Boolean(reference)),
         user: JSON.stringify({ brief: userText, clarification, current: draft, ...(reference ? { reference } : {}) }),
-        timeoutMs: 30000, maxOutputTokens: 1600,
+        timeoutMs: 45000, maxOutputTokens: 3200,
       });
       const plan = result.valid ? parseStudioPlan(kind, result.text, !clarification) : null;
       await recordTokens(session.workspaceId, candidate.source, candidate.provider, candidate.model, result.usage, `leah-studio:${crypto.randomUUID()}`, null, null);
