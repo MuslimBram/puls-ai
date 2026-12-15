@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
+import { StudioFormatBar, StudioModelPicker, type StudioProvider } from "@/components/leah/studio/StudioBriefTools";
 import { StudioProjectList } from "@/components/leah/studio/StudioProjectList";
 import { getStudioProject, isStudioKind, listStudioProjects, saveStudioProject, studioLabels, STUDIO_KINDS, type StudioBrief, type StudioKind, type StudioRecord, type StudioSummary } from "@/components/leah/studio/studioProjects";
 import { permittedAsset } from "@/components/leah/studio/videoStudio";
@@ -37,7 +38,7 @@ const blankQuestion: Record<Exclude<StudioKind, "photo">, string> = {
   video: "Cila është tema e videos dhe çfarë do që të kuptojë shikuesi në fund?",
 };
 
-type Session = { session_token?: string; role?: string; error?: string };
+type Session = { session_token?: string; role?: string; error?: string; providers?: StudioProvider[] };
 type PlanReply = { plan?: StudioPlan; usage?: { totalTokens?: number | null }; error?: string };
 function problem(error: unknown, fallback: string) {
   if (error && typeof error === "object" && "message" in error && typeof error.message === "string") return error.message;
@@ -75,6 +76,9 @@ function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
   const [title, setTitle] = useState("");
   const [draft, setDraft] = useState<StudioBrief>(() => empty(suppliedBrief));
   const [session, setSession] = useState("");
+  const [providers, setProviders] = useState<StudioProvider[]>([]);
+  const [selectedProvider, setSelectedProvider] = useState("auto");
+  const briefRef = useRef<HTMLTextAreaElement>(null);
   const [message, setMessage] = useState("");
   const [problemText, setProblemText] = useState("");
   const [listError, setListError] = useState("");
@@ -99,7 +103,7 @@ function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
       .catch((error) => { if (active) setListError(problem(error, "Projektet nuk u ngarkuan.")); });
     void supabase.functions.invoke<Session>("leah-session", { body: { workspace_id: workspaceId, mode: "direct" } }).then(async ({ data, error }) => {
       if (!active) return;
-      if (data?.session_token && ["owner", "admin", "super_admin"].includes(data.role ?? "")) setSession(data.session_token);
+      if (data?.session_token && ["owner", "admin", "super_admin"].includes(data.role ?? "")) { setSession(data.session_token); setProviders(data.providers ?? []); }
       else {
         const detail = data?.error ?? await invokeProblem(error, "Projekti mund të redaktohet manualisht. Gjenerimi kërkon një sesion aktiv LEAH.");
         if (active) setSessionError(detail);
@@ -193,7 +197,7 @@ function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
     setWorking("ai"); setProblemText(""); setMessage("");
     try {
       const { data, error } = await supabase.functions.invoke<PlanReply>("leah-chat", {
-        body: { action: "studio_plan", kind, user: draft.brief.trim(), clarification: draft.clarification.trim(),
+        body: { action: "studio_plan", kind, user: draft.brief.trim(), clarification: draft.clarification.trim(), preferred_provider: selectedProvider === "auto" ? undefined : selectedProvider,
           draft: { webSpec: draft.value.webSpec, modelScene: draft.value.modelScene, videoPlan: draft.value.videoPlan } },
         headers: { "X-Leah-Session": session },
       });
@@ -254,9 +258,12 @@ function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
         : loadingProject || navigationPending ? <p role="status">Po ngarkohet projekti…</p> : <>
           <section className="space-y-3 rounded-xl border bg-card p-4">
             <label className="block space-y-1 text-sm"><span>Titulli i projektit</span><Input maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={studioLabels[kind]} /></label>
-            <label className="block space-y-1 text-sm"><span>Përshkrimi për LEAH</span>
-              <Textarea maxLength={1800} value={draft.brief} placeholder={hints[kind]} onChange={(e) => setDraft((d) => ({ ...d, brief: e.target.value }))} />
-            </label>
+            <div className="space-y-1 text-sm">
+              <label htmlFor="studio-brief">Përshkrimi për LEAH</label>
+              {kind !== "photo" && <StudioModelPicker session={session} providers={providers} value={selectedProvider} onChange={setSelectedProvider} />}
+              <Textarea id="studio-brief" ref={briefRef} maxLength={1800} value={draft.brief} placeholder={hints[kind]} onChange={(e) => setDraft((d) => ({ ...d, brief: e.target.value }))} />
+              <StudioFormatBar textareaRef={briefRef} value={draft.brief} onChange={(brief) => setDraft((d) => ({ ...d, brief: brief.slice(0, 1800) }))} />
+            </div>
             {question && <div className="rounded-lg border p-3">
               <label className="space-y-1 text-sm"><span className="block font-medium">LEAH pyet: {question}</span>
                 <Textarea maxLength={1200} value={draft.clarification} onChange={(e) => setDraft((d) => ({ ...d, clarification: e.target.value }))} />
