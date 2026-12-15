@@ -937,6 +937,8 @@ export const UI_SQ: Record<string, string> = {
   "Create a result with + or ask LEAH for an image, video or voice. Results appear here so you can mark them up.": "Krijo një rezultat me + ose kërkoji LEAH-it një imazh, video ose zë. Rezultatet shfaqen këtu që t'i shënosh.",
   "What should change at": "Çfarë duhet të ndryshojë te", "Pause at the moment, then write the change.": "Ndale te çasti, pastaj shkruaj ndryshimin.",
   "Add note to the chat": "Shto shënimin te chat-i",
+  "I read the public page": "Lexova faqen publike", "I could not read the page": "Nuk munda ta lexoj faqen",
+  "the draft comes only from your request.": "drafti vjen vetëm nga kërkesa jote.",
   "The draft is ready and open in the panel:": "Drafti është gati dhe u hap në panel:",
   "Tell me what to change, for example: add a section about the courses.": "Më thuaj çfarë të ndryshoj, p.sh.: shto një seksion për kurset.",
   "Generated images": "Imazhet e gjeneruara",

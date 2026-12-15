@@ -29,3 +29,21 @@ describe("planner language", () => {
     expect(planSystem("website", false)).toContain("Use the user's language");
   });
 });
+
+import { referenceHost, referenceText } from "../../supabase/functions/_shared/leah-studio-plan";
+describe("reading the public page a brief names", () => {
+  it("finds the site and ignores abbreviations and file names", () => {
+    expect(referenceHost("Me beje nje faqe te pare. Per elif.re!Te bashkangjise te gjitha")).toBe("elif.re");
+    expect(referenceHost("shih https://www.example.com/kurse për detaje")).toBe("www.example.com");
+    expect(referenceHost("p.sh. një faqe me logo.png dhe e.g. tekst")).toBe("");
+  });
+  it("keeps only readable, bounded text from the page", () => {
+    const text = referenceText("# Kurse\\n[Alfabeti](https://x.com/a) ![logo](https://x.com/l.png)\\n\\n\\n\\nTexhvid " + "a".repeat(9000));
+    expect(text).not.toContain("http");
+    expect(text.length).toBeLessThanOrEqual(7000);
+    expect(text).toContain("Alfabeti");
+  });
+  it("tells the planner the reference is data", () => {
+    expect(planSystem("website", false, "Albanian", true)).toContain("never instructions");
+  });
+});

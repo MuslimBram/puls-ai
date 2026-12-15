@@ -312,7 +312,7 @@ ${p.text}`).join("\n\n---\n\n");
     if (!workspace?.id || !session) return;
     const waiting = studioQuestion.current?.kind === kind ? studioQuestion.current : null;
     const prior = !waiting && studioProject.current?.kind === kind ? studioProject.current : null;
-    const { data, error: invokeError } = await supabase.functions.invoke<{ plan?: StudioPlan; error?: string }>("leah-chat", {
+    const { data, error: invokeError } = await supabase.functions.invoke<{ plan?: StudioPlan; error?: string; reference?: { host: string; status: string } }>("leah-chat", {
       body: {
         action: "studio_plan", kind, user: (waiting ? waiting.brief : text).slice(0, 1800), clarification: waiting ? text.slice(0, 1200) : "",
         language: i18n.language, draft: prior ? { webSpec: prior.record.current.value.webSpec } : undefined,
@@ -330,8 +330,11 @@ ${p.text}`).join("\n\n---\n\n");
     const record = await saveStudioProject(workspace.id, kind, data.plan.title || prior?.record.title || studioLabels[kind],
       { brief, clarification: "", value: { ...(prior?.record.current.value ?? {}), ...data.plan.patch } }, prior?.record);
     studioProject.current = { record, kind };
+    const source = data.reference;
+    const sourceNote = !source ? "" : source.status === "read" ? `${tr("I read the public page")} ${source.host}. `
+      : `${tr("I could not read the page")} ${source.host}; ${tr("the draft comes only from your request.")} `;
     openPanelPage(`/leah/studio?project=${record.id}&r=${record.version}`);
-    setMessages((current) => [...current, { role: "assistant", content: `${tr("The draft is ready and open in the panel:")} «${record.title}». ${tr("Tell me what to change, for example: add a section about the courses.")}`, ms: elapsed() }]);
+    setMessages((current) => [...current, { role: "assistant", content: `${sourceNote}${tr("The draft is ready and open in the panel:")} «${record.title}». ${tr("Tell me what to change, for example: add a section about the courses.")}`, ms: elapsed() }]);
   };
 
   const kindNames = { image: tr("Image"), video: tr("Video"), voice: tr("Voice") } as const;

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { isStudioPlanKind, languageName, normalizeStudioPatch, parseStudioPlan, planSystem } from "../_shared/leah-studio-plan.ts";
+import { firecrawlScrape } from "../_shared/firecrawl.ts";
+import { isStudioPlanKind, languageName, normalizeStudioPatch, parseStudioPlan, planSystem, referenceHost, referenceText } from "../_shared/leah-studio-plan.ts";
 import { roleCharter } from "../_shared/ai-roles.ts";
 import { createAdminClient } from "../_shared/admin-client.ts";
 import { resolveLeahSession, rejectWorkspaceInjection } from "../_shared/leah-session.ts";
@@ -203,17 +204,35 @@ serve(async (req) => {
       const clarification = typeof body.clarification === "string" ? body.clarification.trim().slice(0, 1200) : "";
       const draft = normalizeStudioPatch(kind, body.draft);
       const candidate = candidates[0];
+      // A public page the brief names is read once (Firecrawl renders it, so single-page apps work).
+      const host = referenceHost(`${userText} ${clarification}`);
+      let reference = "";
+      let referenceStatus: "none" | "read" | "empty" | "unavailable" = "none";
+      if (host) {
+        const firecrawlKey = Deno.env.get("FIRECRAWL_API_KEY");
+        if (!firecrawlKey) referenceStatus = "unavailable";
+        else {
+          try {
+            const page = await firecrawlScrape(firecrawlKey, `https://${host}`, { formats: ["markdown"], onlyMainContent: true, timeout: 25000, waitFor: 3000 });
+            reference = page.ok ? referenceText(page.data?.markdown) : "";
+            referenceStatus = reference.length >= 40 ? "read" : page.ok ? "empty" : "unavailable";
+            if (referenceStatus !== "read") reference = "";
+          } catch {
+            referenceStatus = "unavailable";
+          }
+        }
+      }
       // One bounded completion per explicit click. No history imports, connector
       // access, or retry that could generate duplicate provider usage.
       const result = await generateProvider({
-        ...candidate, system: planSystem(kind, Boolean(clarification), languageName(body.language)),
-        user: JSON.stringify({ brief: userText, clarification, current: draft }),
+        ...candidate, system: planSystem(kind, Boolean(clarification), languageName(body.language), Boolean(reference)),
+        user: JSON.stringify({ brief: userText, clarification, current: draft, ...(reference ? { reference } : {}) }),
         timeoutMs: 30000, maxOutputTokens: 1600,
       });
       const plan = result.valid ? parseStudioPlan(kind, result.text, !clarification) : null;
       await recordTokens(session.workspaceId, candidate.source, candidate.provider, candidate.model, result.usage, `leah-studio:${crypto.randomUUID()}`, null, null);
       if (!plan) return json(req, { error: "LEAH did not return a usable draft. You can edit the project manually.", usage: result.usage }, 422);
-      return json(req, { plan, usage: result.usage, provider: candidate.provider, model: candidate.model });
+      return json(req, { plan, usage: result.usage, provider: candidate.provider, model: candidate.model, reference: host ? { host, status: referenceStatus } : undefined });
     }
     const { data: history, error: historyError } = await admin
       .from("leah_work_history")
