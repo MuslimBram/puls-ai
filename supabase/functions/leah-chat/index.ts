@@ -11,6 +11,7 @@ import { canTryNextProvider, clearKeyProblem, reportKeyProblem, type ProviderSwi
 // Pulse AI platform keys (Supabase secrets) and the default model for each.
 // A model can be overridden with LEAH_<PROVIDER>_DEFAULT_MODEL.
 const PLATFORM_PROVIDERS: Array<{ provider: LeahProviderId; env: string[]; model: string }> = [
+  { provider: "openrouter", env: ["LEAH_OPENROUTER_CODE_API_KEY", "OPENROUTER_API_KEY"], model: "anthropic/claude-sonnet-5.5" },
   { provider: "anthropic", env: ["LEAH_ANTHROPIC_CODE_API_KEY", "ANTHROPIC_API_KEY"], model: "claude-sonnet-5-5" },
   { provider: "deepseek", env: ["LEAH_DEEPSEEK_CODE_API_KEY", "DEEPSEEK_API_KEY"], model: "deepseek-flash" },
   { provider: "gemini", env: ["LEAH_GEMINI_CODE_API_KEY", "GEMINI_API_KEY"], model: "gemini-flash-latest" },
@@ -19,7 +20,6 @@ const PLATFORM_PROVIDERS: Array<{ provider: LeahProviderId; env: string[]; model
   { provider: "kimi", env: ["LEAH_KIMI_CODE_API_KEY", "KIMI_API_KEY"], model: "kimi-for-coding" },
   { provider: "groq", env: ["LEAH_GROQ_CODE_API_KEY", "GROQ_API_KEY"], model: "openai/gpt-oss-120b" },
   { provider: "cerebras", env: ["LEAH_CEREBRAS_CODE_API_KEY", "CEREBRAS_API_KEY"], model: "gpt-oss-120b" },
-  { provider: "openrouter", env: ["LEAH_OPENROUTER_CODE_API_KEY", "OPENROUTER_API_KEY"], model: "openrouter/auto" },
   { provider: "mistral", env: ["LEAH_MISTRAL_CODE_API_KEY", "MISTRAL_API_KEY"], model: "mistral-small-latest" },
   { provider: "xai", env: ["LEAH_XAI_CODE_API_KEY", "XAI_API_KEY"], model: "grok-3-mini" },
   { provider: "fireworks", env: ["LEAH_FIREWORKS_CODE_API_KEY", "FIREWORKS_API_KEY"], model: "accounts/fireworks/models/gpt-oss-120b" },
@@ -27,16 +27,26 @@ const PLATFORM_PROVIDERS: Array<{ provider: LeahProviderId; env: string[]; model
 
 const PROVIDER_LABELS: Record<string, string> = { anthropic: "Anthropic Claude", deepseek: "DeepSeek", gemini: "Google Gemini", openai: "OpenAI", zai: "Z.ai GLM", kimi: "Kimi", groq: "Groq", cerebras: "Cerebras", openrouter: "OpenRouter", mistral: "Mistral", xai: "xAI Grok", fireworks: "Fireworks" };
 
+// Pulse AI's OpenRouter chain for LEAH, tried in order. Text and documents use
+// the first list; photos, video and voice use the second (these models take
+// audio, video and files). LEAH_OPENROUTER_DEFAULT_MODEL still overrides it.
+const OPENROUTER_TEXT_CHAIN = [
+  "anthropic/claude-sonnet-5.5", "moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash-1214",
+  "anthropic/claude-haiku-5.5", "meta/muse-ember-1.1:free",
+];
+const OPENROUTER_MEDIA_CHAIN = [
+  "google/gemini-4-hydrogen", "google/gemini-4-neon", "openai/gpt-6.3-astra", "meta/muse-ember-1.1:free",
+];
+
 // One candidate per configured key, so a revoked key falls through to the next.
-function platformCandidates(requested: string) {
+function platformCandidates(requested: string, media = false) {
   return PLATFORM_PROVIDERS
     .filter((p) => !requested || p.provider === requested)
-    .flatMap((p) => [...new Set(p.env.map((name) => Deno.env.get(name)?.trim() ?? "").filter(Boolean))].map((apiKey) => ({
-      provider: p.provider,
-      model: (Deno.env.get(`LEAH_${p.provider.toUpperCase()}_DEFAULT_MODEL`) ?? p.model).trim(),
-      apiKey,
-      source: "platform" as const,
-    })));
+    .flatMap((p) => [...new Set(p.env.map((name) => Deno.env.get(name)?.trim() ?? "").filter(Boolean))].flatMap((apiKey) => {
+      const override = Deno.env.get(`LEAH_${p.provider.toUpperCase()}_DEFAULT_MODEL`)?.trim();
+      const models = p.provider === "openrouter" && !override ? (media ? OPENROUTER_MEDIA_CHAIN : OPENROUTER_TEXT_CHAIN) : [override || p.model];
+      return models.map((model) => ({ provider: p.provider, model, apiKey, source: "platform" as const }));
+    }));
 }
 
 const admin = createAdminClient();
@@ -137,8 +147,9 @@ serve(async (req) => {
       }
       byok.push({ provider: parseProviderId(row.provider), model: row.model, apiKey: secret, source: "byok" });
     }
+    const hasMedia = Array.isArray(body.attachments) && body.attachments.length > 0;
     const platform = managedAllowed
-      ? [...platformCandidates(requestedProvider), ...(requestedProvider ? platformCandidates("").filter((c) => c.provider !== requestedProvider) : [])]
+      ? [...platformCandidates(requestedProvider, hasMedia), ...(requestedProvider ? platformCandidates("", hasMedia).filter((c) => c.provider !== requestedProvider) : [])]
       : [];
     if (binding || !requestedProvider) candidates.push(...byok, ...platform);
     else candidates.push(...platform.filter((c) => c.provider === requestedProvider), ...byok, ...platform.filter((c) => c.provider !== requestedProvider));
