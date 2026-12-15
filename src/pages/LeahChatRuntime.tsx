@@ -302,8 +302,20 @@ ${p.text}`).join("\n\n---\n\n");
 
   // The right-hand work panel: latest generated images (to mark up) and the latest answer.
   useRegisterWorkPanel(isAdmin);
-  const panelImages = messages.flatMap((m) => (m.media?.kind === "image" && m.media.status === "succeeded" && m.media.output_path ? [{ id: m.media.id, path: m.media.output_path }] : []))
-    .map((image, i) => ({ ...image, label: `${tr("Image")} ${i + 1}` }));
+  const kindNames = { image: tr("Image"), video: tr("Video"), voice: tr("Voice") } as const;
+  const panelResults = messages.flatMap((m) => (m.media && m.media.status === "succeeded" && m.media.output_path ? [{ id: m.media.id, path: m.media.output_path, kind: m.media.kind }] : []))
+    .map((result, i) => ({ ...result, label: `${kindNames[result.kind]} ${i + 1}` }));
+  // Every new finished result opens the work panel beside the chat, as it does for the first answer.
+  const resultsSeen = useRef(panelResults.length);
+  useEffect(() => {
+    if (panelResults.length > resultsSeen.current) setWorkPanelOpen(true);
+    resultsSeen.current = panelResults.length;
+  }, [panelResults.length]);
+  const addNote = (text: string) => {
+    setInput((current) => `${current ? `${current}\n` : ""}${text}`.slice(0, 2000));
+    toast.success(tr("Note added to the chat. Write what you want LEAH to change."));
+    textareaRef.current?.focus();
+  };
   const latestText = [...messages].reverse().find((m) => m.role === "assistant" && !m.media && m.content.trim())?.content ?? null;
   const attachAnnotation = async (file: File) => {
     await uploadFiles([file]);
@@ -522,7 +534,7 @@ ${p.text}`).join("\n\n---\n\n");
   };
 
   return <DashboardLayout>
-    {isAdmin && <WorkPanelPortal><LeahWorkPanel images={panelImages} latestText={latestText} attachmentNames={attachments.map((a) => a.name)} onAttach={attachAnnotation} workspaceId={workspace?.id} /></WorkPanelPortal>}
+    {isAdmin && <WorkPanelPortal><LeahWorkPanel results={panelResults} onNote={addNote} latestText={latestText} attachmentNames={attachments.map((a) => a.name)} onAttach={attachAnnotation} workspaceId={workspace?.id} /></WorkPanelPortal>}
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 lg:h-[calc(100dvh-7rem)] lg:flex-row">
     {isAdmin && <LeahSidebar threads={threads} activeId={threadId} onOpen={(id) => void openThread(id)} onNew={newThread} onRename={renameThread} onDelete={deleteThread} onPin={pinThread} onArchive={archiveThread} onShare={shareThread} onDownload={downloadThread} />}
     <div className="flex min-w-0 flex-1 flex-col gap-4 lg:min-h-0">
