@@ -12,6 +12,7 @@
  *   8. Feature flag: voice_ai_enabled must be true on channel
  */
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
+import { roleCharter } from "../_shared/ai-roles.ts";
 import { verifyTwilioSignature } from "../_shared/webhook-signatures.ts";
 import { resolveWorkspaceFromCalledNumber } from "../_shared/twilio-workspace-resolver.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
@@ -161,7 +162,9 @@ Deno.serve(async (req) => {
       const bizName = (ctx.business as any)?.name ?? "our business";
       const custName = (ctx.customer as any)?.name;
 
-      systemPrompt = `You are an AI receptionist for ${bizName}.
+      systemPrompt = `${roleCharter("call_center_ai")}
+
+You are an AI receptionist for ${bizName}.
 ${custName ? `The caller appears to be ${custName}.` : ""}
 ${JSON.stringify((ctx.business as any)?.services ?? {}).slice(0, 400)}
 

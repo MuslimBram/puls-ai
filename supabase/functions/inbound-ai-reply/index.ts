@@ -17,6 +17,7 @@
 // ============================================================================
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
+import { roleCharter } from "../_shared/ai-roles.ts";
 
 import { requireCronAuth } from "../_shared/cron-auth.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
@@ -360,6 +361,7 @@ async function buildPrompt(
   ]);
 
   const lines = [
+    roleCharter("business_ai"),
     `You are ${agent?.agent_name ?? "the assistant"} replying on behalf of a business.`,
     `Channel: ${msg.channel_type}. Customer: ${msg.sender_name ?? "customer"}.`,
     `Tone: ${agent?.agent_tone ?? business?.ai_tone ?? "professional and friendly"}.`,
