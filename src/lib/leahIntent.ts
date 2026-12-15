@@ -58,3 +58,13 @@ export function detectStudioIntent(text: string): StudioIntent {
 export function detectStudioEdit(text: string): boolean {
   return EDIT.test(text) && !ASKING.test(text);
 }
+
+/**
+ * "Who are you / what can you do" is answered by LEAH itself, from what LEAH really does, with no model call.
+ * A model asked this drifts into describing Pulse AI's products, which is the job of AI Help.
+ */
+export function detectIdentityQuestion(text: string): boolean {
+  const plain = text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  if (!plain || plain.length > 90) return false;
+  return /^(ti )?(kush je|kush jeni|cfare je|cfare jeni|cfare mund te (besh|bejsh)|cfare di te (besh|bejsh)|cfare ben ti|ne cfare ndihmon|what are you|who are you|what can you|what do you do)\b/.test(plain);
+}
