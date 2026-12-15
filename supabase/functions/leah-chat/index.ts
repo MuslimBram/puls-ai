@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { firecrawlScrape } from "../_shared/firecrawl.ts";
+import { PAGE_MAX_CHARS, pageSystem, parseStudioPage } from "../_shared/studio-page.ts";
 import { isStudioPlanKind, languageName, normalizeStudioPatch, parseStudioPlan, planSystem, referenceHost, referenceText } from "../_shared/leah-studio-plan.ts";
 import { roleCharter } from "../_shared/ai-roles.ts";
 import { createAdminClient } from "../_shared/admin-client.ts";
@@ -200,9 +201,11 @@ serve(async (req) => {
 
     if (isStudio) {
       const kind = body.kind;
-      if (!isStudioPlanKind(kind)) return json(req, { error: "Unknown Studio project kind" }, 400);
+      const isPage = kind === "page";
+      if (!isPage && !isStudioPlanKind(kind)) return json(req, { error: "Unknown Studio project kind" }, 400);
       const clarification = typeof body.clarification === "string" ? body.clarification.trim().slice(0, 1200) : "";
-      const draft = normalizeStudioPatch(kind, body.draft);
+      const draft = isPage ? null : normalizeStudioPatch(kind as Parameters<typeof normalizeStudioPatch>[0], body.draft);
+      const currentHtml = isPage && typeof body.current_html === "string" ? body.current_html.slice(0, PAGE_MAX_CHARS) : "";
       const candidate = candidates[0];
       // A public page the brief names is read once (Firecrawl renders it, so single-page apps work).
       const host = referenceHost(`${userText} ${clarification}`);
@@ -222,14 +225,26 @@ serve(async (req) => {
           }
         }
       }
+      if (isPage) {
+        // One completion that writes a whole page. The result is sanitized here and again when shown.
+        const written = await generateProvider({
+          ...candidate, system: pageSystem(languageName(body.language), Boolean(reference), Boolean(currentHtml)),
+          user: JSON.stringify({ brief: userText, clarification, ...(currentHtml ? { current_html: currentHtml } : {}), ...(reference ? { reference } : {}) }),
+          timeoutMs: 120000, maxOutputTokens: 9000,
+        });
+        const page = written.valid ? parseStudioPage(written.text) : null;
+        await recordTokens(session.workspaceId, candidate.source, candidate.provider, candidate.model, written.usage, `leah-studio:${crypto.randomUUID()}`, null, null);
+        if (!page) return json(req, { error: "LEAH did not return a complete page. Try again with a shorter request.", usage: written.usage }, 422);
+        return json(req, { plan: { type: "page", title: page.title, html: page.html }, usage: written.usage, provider: candidate.provider, model: candidate.model, reference: host ? { host, status: referenceStatus } : undefined });
+      }
       // One bounded completion per explicit click. No history imports, connector
       // access, or retry that could generate duplicate provider usage.
       const result = await generateProvider({
-        ...candidate, system: planSystem(kind, Boolean(clarification), languageName(body.language), Boolean(reference)),
+        ...candidate, system: planSystem(kind as Parameters<typeof planSystem>[0], Boolean(clarification), languageName(body.language), Boolean(reference)),
         user: JSON.stringify({ brief: userText, clarification, current: draft, ...(reference ? { reference } : {}) }),
         timeoutMs: 45000, maxOutputTokens: 3200,
       });
-      const plan = result.valid ? parseStudioPlan(kind, result.text, !clarification) : null;
+      const plan = result.valid ? parseStudioPlan(kind as Parameters<typeof parseStudioPlan>[0], result.text, !clarification) : null;
       await recordTokens(session.workspaceId, candidate.source, candidate.provider, candidate.model, result.usage, `leah-studio:${crypto.randomUUID()}`, null, null);
       if (!plan) return json(req, { error: "LEAH did not return a usable draft. You can edit the project manually.", usage: result.usage }, 422);
       return json(req, { plan, usage: result.usage, provider: candidate.provider, model: candidate.model, reference: host ? { host, status: referenceStatus } : undefined });

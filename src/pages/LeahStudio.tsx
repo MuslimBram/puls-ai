@@ -14,6 +14,7 @@ import { permittedAsset } from "@/components/leah/studio/videoStudio";
 import { STUDIO_ASSET_SELECTION } from "@/components/leah/studio/assetSelection";
 import type { StudioPlan } from "../../supabase/functions/_shared/leah-studio-plan";
 
+const HtmlStudioPanel = lazy(() => import("@/components/leah/studio/HtmlStudioPanel").then((m) => ({ default: m.HtmlStudioPanel })));
 const WebStudioPanel = lazy(() => import("@/components/leah/studio/WebStudioPanel").then((m) => ({ default: m.WebStudioPanel })));
 const PhotoStudioPanel = lazy(() => import("@/components/leah/studio/PhotoStudioPanel").then((m) => ({ default: m.PhotoStudioPanel })));
 const ModelStudioPanel = lazy(() => import("@/components/leah/studio/ModelStudioPanel").then((m) => ({ default: m.ModelStudioPanel })));
@@ -283,7 +284,9 @@ function WorkspaceStudio({ workspaceId }: { workspaceId: string }) {
               {kind === "video" ? <VideoStudioPanel value={draft.value} onChange={changeValue} brief={draft.brief} />
                 : kind === "photo" ? <PhotoStudioPanel value={draft.value} onChange={changeValue} brief={draft.brief} workspaceId={workspaceId} sessionToken={session || undefined} />
                 : kind === "model" ? <ModelStudioPanel value={draft.value} onChange={changeValue} brief={draft.brief} />
-                : <WebStudioPanel kind={kind} projectId={record?.id} value={draft.value} onChange={changeValue} />}
+                : typeof draft.value.html === "string" && draft.value.html && (kind === "website" || kind === "webapp")
+                  ? <HtmlStudioPanel html={draft.value.html} onClear={() => { if (window.confirm("Faqja e plotë do të zëvendësohet nga redaktimi me fusha. Të vazhdoj?")) changeValue({ ...draft.value, html: undefined }); }} />
+                  : <WebStudioPanel kind={kind} projectId={record?.id} value={draft.value} onChange={changeValue} />}
             </Suspense>
           </section>
           {Boolean(record?.previous.length) && <details className="space-y-2 rounded-xl border bg-card p-4">
