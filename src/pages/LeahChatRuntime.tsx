@@ -312,10 +312,13 @@ ${p.text}`).join("\n\n---\n\n");
     if (!workspace?.id || !session) return;
     const waiting = studioQuestion.current?.kind === kind ? studioQuestion.current : null;
     const prior = !waiting && studioProject.current?.kind === kind ? studioProject.current : null;
-    const { data, error: invokeError } = await supabase.functions.invoke<{ plan?: StudioPlan; error?: string; reference?: { host: string; status: string } }>("leah-chat", {
+    // Pages and web apps are written as whole pages; an older field-based draft is revised the old way.
+    const priorHtml = typeof prior?.record.current.value.html === "string" ? prior.record.current.value.html : "";
+    const asPage = (kind === "website" || kind === "webapp") && !(prior && !priorHtml && prior.record.current.value.webSpec);
+    const { data, error: invokeError } = await supabase.functions.invoke<{ plan?: StudioPlan | { type: "page"; title: string; html: string }; error?: string; reference?: { host: string; status: string } }>("leah-chat", {
       body: {
-        action: "studio_plan", kind, user: (waiting ? waiting.brief : text).slice(0, 1800), clarification: waiting ? text.slice(0, 1200) : "",
-        language: i18n.language, draft: prior ? { webSpec: prior.record.current.value.webSpec } : undefined,
+        action: "studio_plan", kind: asPage ? "page" : kind, user: (waiting ? waiting.brief : text).slice(0, 1800), clarification: waiting ? text.slice(0, 1200) : "",
+        language: i18n.language, ...(asPage ? { current_html: priorHtml || undefined } : { draft: prior ? { webSpec: prior.record.current.value.webSpec } : undefined }),
       },
       headers: { "X-Leah-Session": session },
     });
@@ -327,8 +330,10 @@ ${p.text}`).join("\n\n---\n\n");
     }
     studioQuestion.current = null;
     const brief = waiting ? waiting.brief : prior ? prior.record.current.brief : text;
-    const record = await saveStudioProject(workspace.id, kind, data.plan.title || prior?.record.title || studioLabels[kind],
-      { brief, clarification: "", value: { ...(prior?.record.current.value ?? {}), ...data.plan.patch } }, prior?.record);
+    const plan = data.plan;
+    const value = plan.type === "page" ? { html: plan.html } : { ...(prior?.record.current.value ?? {}), ...plan.patch };
+    const record = await saveStudioProject(workspace.id, kind, plan.title || prior?.record.title || studioLabels[kind],
+      { brief, clarification: "", value }, prior?.record);
     studioProject.current = { record, kind };
     const source = data.reference;
     const sourceNote = !source ? "" : source.status === "read" ? `${tr("I read the public page")} ${source.host}. `
