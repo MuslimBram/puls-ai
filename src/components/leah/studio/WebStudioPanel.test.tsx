@@ -1,9 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, beforeAll } from "vitest";
 import { WebStudioPanel } from "./WebStudioPanel";
 import WebStudioPublic from "../../../pages/WebStudioPublic";
 import { expoSource, readWebSpec } from "./webStudioSpec";
+import i18n from "@/i18n";
+
+beforeAll(async () => { await i18n.changeLanguage("sq"); });
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));

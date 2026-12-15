@@ -16,7 +16,7 @@ import { LeahChatNavigator, LeahWorkingIndicator, LeahScrollUpButton, formatDura
 import { LeahBillingCard } from "@/components/leah/LeahBillingCard";
 import { LeahSelectionBar, type SelectionAction } from "@/components/leah/LeahSelectionBar";
 import { detectIdentityQuestion, detectMediaIntent, detectStudioEdit, detectStudioIntent, detectVoice, spokenText } from "@/lib/leahIntent";
-import { saveStudioProject, studioLabels, type StudioKind, type StudioRecord } from "@/components/leah/studio/studioProjects";
+import { saveStudioProject, studioLabel, type StudioKind, type StudioRecord } from "@/components/leah/studio/studioProjects";
 import i18n from "@/i18n";
 import type { StudioPlan } from "../../supabase/functions/_shared/leah-studio-plan";
 import { LeahWorkPanel, LeahCreateMenus, type LeahOutputKind } from "@/components/leah/LeahWorkPanel";
@@ -334,7 +334,7 @@ ${p.text}`).join("\n\n---\n\n");
     const brief = waiting ? waiting.brief : prior ? prior.record.current.brief : text;
     const plan = data.plan;
     const value = plan.type === "page" ? { html: plan.html } : { ...(prior?.record.current.value ?? {}), ...plan.patch };
-    const record = await saveStudioProject(workspace.id, kind, plan.title || prior?.record.title || studioLabels[kind],
+    const record = await saveStudioProject(workspace.id, kind, plan.title || prior?.record.title || studioLabel(kind),
       { brief, clarification: "", value }, prior?.record);
     studioProject.current = { record, kind };
     const source = data.reference;

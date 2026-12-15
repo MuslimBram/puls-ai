@@ -1,6 +1,9 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeAll } from "vitest";
 import { HtmlStudioPanel } from "./HtmlStudioPanel";
+import i18n from "@/i18n";
+
+beforeAll(async () => { await i18n.changeLanguage("sq"); });
 
 describe("page preview", () => {
   it("shows the page in a locked frame with a policy and no script", () => {

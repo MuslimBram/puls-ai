@@ -1,8 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, beforeAll } from "vitest";
 import LeahStudio from "@/pages/LeahStudio";
 import type { StudioBrief, StudioRecord } from "./studioProjects";
+import i18n from "@/i18n";
+
+beforeAll(async () => { await i18n.changeLanguage("sq"); });
 
 const api = vi.hoisted(() => ({
   invoke: vi.fn(), save: vi.fn(), list: vi.fn(), get: vi.fn(),

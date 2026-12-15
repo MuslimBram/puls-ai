@@ -1,12 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { trNow } from "@/lib/uiSq";
 
 export const STUDIO_KINDS = ["website", "webapp", "app", "video", "photo", "model"] as const;
 export type StudioKind = (typeof STUDIO_KINDS)[number];
 export const studioLabels: Record<StudioKind, string> = {
-  website: "Faqe interneti", webapp: "WebApp", app: "App celular",
-  video: "Video deri në 5 min", photo: "Redaktim fotografie", model: "Model 3D",
+  website: "Web page", webapp: "WebApp", app: "Mobile app",
+  video: "Video up to 5 min", photo: "Photo editing", model: "3D model",
 };
+/** Etiketa në anglisht; shfaqet me tr() ose studioLabel(). */
+export const studioLabel = (kind: StudioKind) => trNow(studioLabels[kind]);
 export function isStudioKind(x: unknown): x is StudioKind {
   return typeof x === "string" && STUDIO_KINDS.some((kind) => kind === x);
 }
@@ -48,7 +51,7 @@ export async function saveStudioProject(
   const current = normalizeBrief(input);
   const safeTitle = title.trim().slice(0, 120) || studioLabels[kind];
   // Keep encoded media out of project JSON; panel components persist assets separately.
-  if (utf8Size(current) > 250_000) throw new Error("Projekti ka shumë të dhëna. Zvogëlo numrin e elementeve dhe provo përsëri.");
+  if (utf8Size(current) > 250_000) throw new Error(trNow("The project has too much data. Reduce the number of elements and try again."));
   if (!prior) {
     const { data, error } = await table().insert({ workspace_id: workspaceId, kind, title: safeTitle, current })
       .select(PROJECT_COLUMNS).single();
@@ -61,6 +64,6 @@ export async function saveStudioProject(
     .eq("workspace_id", workspaceId).eq("id", prior.id).eq("version", prior.version)
     .select(PROJECT_COLUMNS).maybeSingle();
   if (error) throw error;
-  if (!data) throw new Error("Një sesion tjetër e ndryshoi projektin. Rihape për të parë versionin e fundit; ky ndryshim nuk e mbishkroi.");
+  if (!data) throw new Error(trNow("Another session changed the project. Reopen it to see the latest version; this change did not overwrite it."));
   return data as StudioRecord;
 }

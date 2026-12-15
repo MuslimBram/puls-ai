@@ -1,10 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { createRef, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeAll } from "vitest";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { functions: { invoke: vi.fn(async () => ({ data: { platform: [{ provider: "openrouter", model: "m1", label: "Modeli një" }] } })) } } }));
 import { StudioFormatBar, StudioModelPicker, StudioToolsMenu } from "./StudioBriefTools";
+import i18n from "@/i18n";
+import { UI_SQ } from "@/lib/uiSq";
+
+beforeAll(async () => { await i18n.changeLanguage("sq"); });
 
 function Bar() {
   const ref = createRef<HTMLTextAreaElement>();
@@ -17,7 +21,7 @@ describe("Studio brief tools", () => {
     render(<Bar />);
     const area = screen.getByLabelText("brief") as HTMLTextAreaElement;
     area.setSelectionRange(0, 4);
-    fireEvent.click(screen.getByRole("button", { name: "Të trasha" }));
+    fireEvent.click(screen.getByRole("button", { name: UI_SQ["Bold"] }));
     expect(screen.getByRole("status").textContent).toBe("**Faqe** për kafenë");
   });
   it("lists Auto and the platform models, and reports the choice", async () => {
@@ -30,7 +34,16 @@ describe("Studio brief tools", () => {
   it("offers the same tools as the chat '+' menu", () => {
     render(<MemoryRouter><StudioToolsMenu /></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "Shto mjete" }));
-    for (const name of ["Kërkim në internet", "Kërkim i thelluar", "Skicë", "HeyGen", "Canva", "Supabase"]) expect(screen.getByText(name)).toBeInTheDocument();
+    for (const name of ["Web search", "Deep research", "Sketch", "HeyGen", "Canva", "Supabase"].map((key) => UI_SQ[key] ?? key)) expect(screen.getByText(name)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Lidh një AI/ })).toHaveAttribute("href", "/leah/providers");
+  });
+  it("shows English when the interface is English, and Albanian when it is Albanian", async () => {
+    await i18n.changeLanguage("en");
+    try {
+      render(<MemoryRouter><StudioToolsMenu /></MemoryRouter>);
+      fireEvent.click(screen.getByRole("button", { name: "Add tools" }));
+      expect(screen.getByText("Web search")).toBeInTheDocument();
+      expect(screen.queryByText(UI_SQ["Web search"])).not.toBeInTheDocument();
+    } finally { await i18n.changeLanguage("sq"); }
   });
 });

@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useRef, useState } from "react";
+import { useTr } from "@/lib/uiSq";
 
 type Point = { x: number; y: number };
 type Edit =
@@ -57,6 +58,7 @@ function clonePatch(context: CanvasRenderingContext2D, at: Point, from: Point, r
 }
 
 export function PhotoStudioPanel({ value, onChange, sessionToken }: Props) {
+  const tr = useTr();
   const photo = decode(value);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [mode, setMode] = useState<"clone" | "overlay">("clone");
@@ -79,7 +81,7 @@ export function PhotoStudioPanel({ value, onChange, sessionToken }: Props) {
     (async () => {
       setStatus("");
       const original = await localAsset(sourceKey);
-      if (!original) throw new Error("Fotografia origjinale nuk ndodhet në këtë shfletues.");
+      if (!original) throw new Error(tr("The original photo is not in this browser."));
       const bitmap = await createImageBitmap(original);
       const output = document.createElement("canvas");
       try {
@@ -87,14 +89,14 @@ export function PhotoStudioPanel({ value, onChange, sessionToken }: Props) {
         output.width = Math.max(1, Math.round(bitmap.width * scale));
         output.height = Math.max(1, Math.round(bitmap.height * scale));
         const ctx = output.getContext("2d");
-        if (!ctx) throw new Error("Ky shfletues nuk mund ta hapë editorin.");
+        if (!ctx) throw new Error(tr("This browser cannot open the editor."));
         ctx.drawImage(bitmap, 0, 0, output.width, output.height);
         for (const edit of JSON.parse(editsKey) as Edit[]) {
           if (cancelled) return;
           if (edit.kind === "clone") clonePatch(ctx, edit.at, edit.from, edit.radius);
           else if (edit.kind === "overlay") {
             const asset = await localAsset(edit.asset);
-            if (!asset) throw new Error("Një element i shtuar nuk ndodhet në këtë shfletues.");
+            if (!asset) throw new Error(tr("An added element is not in this browser."));
             const layer = await createImageBitmap(asset);
             try { coverImage(ctx, layer, edit.at, edit.width); } finally { layer.close(); }
           }
@@ -106,7 +108,7 @@ export function PhotoStudioPanel({ value, onChange, sessionToken }: Props) {
         setReady(true);
       } finally { bitmap.close(); }
     })().catch((error: unknown) => {
-      if (!cancelled) setStatus(error instanceof Error ? error.message : "Fotografia nuk u hap.");
+      if (!cancelled) setStatus(error instanceof Error ? error.message : tr("The photo did not open."));
     });
     return () => { cancelled = true; };
   }, [sourceKey, editsKey]);
@@ -124,31 +126,31 @@ export function PhotoStudioPanel({ value, onChange, sessionToken }: Props) {
       flat.width = Math.max(1, Math.round(input.width * scale));
       flat.height = Math.max(1, Math.round(input.height * scale));
       const ctx = flat.getContext("2d");
-      if (!ctx) throw new Error("Pamja nuk mund të përgatitet.");
+      if (!ctx) throw new Error(tr("The view could not be prepared."));
       ctx.fillStyle = "#fff";
       ctx.fillRect(0, 0, flat.width, flat.height);
       ctx.drawImage(input, 0, 0, flat.width, flat.height);
       const encoded = flat.toDataURL("image/jpeg", 0.82).split(",")[1];
-      if (!encoded || encoded.length > 1_400_000) throw new Error("Pamja është tepër e madhe për modifikimin me AI.");
+      if (!encoded || encoded.length > 1_400_000) throw new Error(tr("The view is too large for AI editing."));
       const { data, error } = await supabase.functions.invoke("leah-chat", {
         headers: { "x-leah-session": sessionToken },
         body: { action: "media", media: { kind: "image", prompt: prompt.trim(), image_edit: encoded } },
       });
       if (error || data?.status !== "succeeded" || typeof data.image_base64 !== "string" || data.image_base64.length > 5_600_000) {
-        throw new Error("Redaktimi me AI nuk u krye. Kontrollo nëse është aktiv dhe nëse ke kuotë; mjetet manuale mbeten të hapura.");
+        throw new Error(tr("The AI edit did not run. Check that it is active and that you have quota; the manual tools stay open."));
       }
       const bytes = Uint8Array.from(atob(data.image_base64), (c) => c.charCodeAt(0));
       const blob = new Blob([bytes], { type: "image/png" });
       const id = crypto.randomUUID();
       await localAsset(id, new File([blob], "edit.png", { type: "image/png" }));
       setAiResult({ id, url: URL.createObjectURL(blob) });
-    } catch (error) { setStatus(error instanceof Error ? error.message : "Redaktimi me AI nuk u krye."); }
+    } catch (error) { setStatus(error instanceof Error ? error.message : tr("The AI edit did not run.")); }
     finally { setAiBusy(false); }
   };
   const upload = async (file: File | undefined, kind: "source" | "overlay") => {
     if (!file) return;
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 15 * 1024 * 1024) {
-      setStatus("Zgjidh PNG, JPEG ose WebP deri në 15 MB."); return;
+      setStatus(tr("Choose a PNG, JPEG or WebP up to 15 MB.")); return;
     }
     try {
       const image = await createImageBitmap(file);
@@ -158,26 +160,26 @@ export function PhotoStudioPanel({ value, onChange, sessionToken }: Props) {
       setStatus("");
       if (kind === "source") { setFrom(null); persist({ source: id, edits: [] }); }
       else { setOverlay(id); setMode("overlay"); }
-    } catch { setStatus("Fotografia nuk u ruajt. Kontrollo formatin dhe hapësirën e shfletuesit."); }
+    } catch { setStatus(tr("The photo was not saved. Check the format and the browser's storage.")); }
   };
-  return <section className="space-y-3" aria-label="Redaktim fotografie">
-    <h3 className="font-semibold">Redaktim fotografie</h3>
-    <p className="text-sm text-muted-foreground">Origjinali mbetet i paprekur. Skedarët ruhen vetëm në këtë shfletues; fotografia e përfunduar mund të shkarkohet.</p>
-    <label className="block text-sm">Fotografia origjinale
+  return <section className="space-y-3" aria-label={tr("Photo editing")}>
+    <h3 className="font-semibold">{tr("Photo editing")}</h3>
+    <p className="text-sm text-muted-foreground">{tr("The original stays untouched. Files are kept only in this browser; the finished photo can be downloaded.")}</p>
+    <label className="block text-sm">{tr("Original photo")}
       <input className="block w-full" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { void upload(event.target.files?.[0], "source"); event.target.value = ""; }} />
     </label>
     {sourceKey && <>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="rounded border px-2 py-1" aria-pressed={mode === "clone"} onClick={() => { setFrom(null); setMode("clone"); }}>Fshih me zonë burimore</button>
-        <label className="text-sm">Shto një element
+        <button type="button" className="rounded border px-2 py-1" aria-pressed={mode === "clone"} onClick={() => { setFrom(null); setMode("clone"); }}>{tr("Hide with a source area")}</button>
+        <label className="text-sm">{tr("Add an element")}
           <input className="block w-full" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { void upload(event.target.files?.[0], "overlay"); event.target.value = ""; }} />
         </label>
       </div>
-      <p className="text-sm">{mode === "overlay" ? "Kliko ku do të vendoset elementi." : from ? "Tani kliko mbi objektin që do të fshehësh." : "Kliko në një zonë të ngjashme që do të përdoret si mbushje."}</p>
-      <label className="block text-sm">Madhësia ({size}%)
+      <p className="text-sm">{mode === "overlay" ? tr("Click where the element should go.") : from ? tr("Now click the object you want to hide.") : tr("Click a similar area to use as the fill.")}</p>
+      <label className="block text-sm">{tr("Size")} ({size}%)
         <input type="range" min={2} max={40} value={size} onChange={(event) => setSize(Number(event.target.value))} />
       </label>
-      <canvas ref={canvas} className="block max-h-[45vh] max-w-full rounded border" style={{ cursor: ready ? "crosshair" : "default" }} aria-label="Pamja e fotografisë" onClick={(event) => {
+      <canvas ref={canvas} className="block max-h-[45vh] max-w-full rounded border" style={{ cursor: ready ? "crosshair" : "default" }} aria-label={tr("Photo view")} onClick={(event) => {
         if (!ready || photo.edits.length >= 100) return;
         const rect = event.currentTarget.getBoundingClientRect();
         const at = { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
@@ -186,9 +188,9 @@ export function PhotoStudioPanel({ value, onChange, sessionToken }: Props) {
           : overlay ? { kind: "overlay", at, asset: overlay, width: size / 100 } : undefined;
         if (edit) { persist({ ...photo, edits: [...photo.edits, edit] }); setFrom(null); }
       }} />
-      {photo.edits.length >= 100 && <p className="text-sm">Arrite kufirin prej 100 hapash. Shkarko rezultatin para se të nisësh një redaktim të ri.</p>}
+      {photo.edits.length >= 100 && <p className="text-sm">{tr("You reached the limit of 100 steps. Download the result before starting a new edit.")}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="rounded border px-2 py-1" disabled={!photo.edits.length} onClick={() => persist({ ...photo, edits: photo.edits.slice(0, -1) })}>Zhbëj hapin</button>
+        <button type="button" className="rounded border px-2 py-1" disabled={!photo.edits.length} onClick={() => persist({ ...photo, edits: photo.edits.slice(0, -1) })}>{tr("Undo the step")}</button>
         <button type="button" className="rounded border px-2 py-1" disabled={!ready} onClick={() => canvas.current?.toBlob((blob) => {
           if (!blob) return;
           const url = URL.createObjectURL(blob);
@@ -197,18 +199,18 @@ export function PhotoStudioPanel({ value, onChange, sessionToken }: Props) {
           link.download = "leah-foto.png";
           link.click();
           window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }, "image/png")}>Shkarko PNG</button>
+        }, "image/png")}>{tr("Download PNG")}</button>
       </div>
     </>}
     {ready && sessionToken && <div className="space-y-2 rounded border p-2">
-      <label className="block text-sm">Udhëzim për AI
-        <textarea maxLength={2000} className="block w-full rounded border bg-background p-1" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="P.sh. hiqe tabelën djathtas…" />
+      <label className="block text-sm">{tr("Instruction for AI")}
+        <textarea maxLength={2000} className="block w-full rounded border bg-background p-1" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={tr("E.g. remove the sign on the right…")} />
       </label>
-      <p className="text-xs text-muted-foreground">Me këtë veprim pamja dërgohet te OpenAI dhe përdoret kuota e imazheve kur shërbimi është aktiv. Origjinali nuk ndryshon.</p>
-      <button type="button" className="rounded border px-2 py-1" disabled={aiBusy || prompt.trim().length < 2} onClick={() => { void editWithAi(); }}>{aiBusy ? "Duke redaktuar…" : "Provo redaktimin me AI"}</button>
+      <p className="text-xs text-muted-foreground">{tr("This sends the view to OpenAI and uses the image quota when the service is active. The original does not change.")}</p>
+      <button type="button" className="rounded border px-2 py-1" disabled={aiBusy || prompt.trim().length < 2} onClick={() => { void editWithAi(); }}>{aiBusy ? tr("Editing…") : tr("Try the AI edit")}</button>
       {aiResult && <div className="space-y-2">
-        <img className="max-h-60 rounded" src={aiResult.url} alt="Parapamja e redaktimit me AI" />
-        <button type="button" className="rounded border px-2 py-1" onClick={() => { setFrom(null); persist({ source: aiResult.id, edits: [] }); setAiResult(undefined); }}>Përdore rezultatin</button>
+        <img className="max-h-60 rounded" src={aiResult.url} alt={tr("AI edit preview")} />
+        <button type="button" className="rounded border px-2 py-1" onClick={() => { setFrom(null); persist({ source: aiResult.id, edits: [] }); setAiResult(undefined); }}>{tr("Use the result")}</button>
       </div>}
     </div>}
     {status && <p role="status" className="text-sm text-destructive">{status}</p>}
