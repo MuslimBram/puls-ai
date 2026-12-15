@@ -215,18 +215,21 @@ export default function LeahPlugins() {
             {shown.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{tr("No plugins yet. Use Add to connect one.")}</p>}
             {shown.map((c) => (
               <div key={c.id} className="flex flex-wrap items-center gap-3 border-b py-3 last:border-0">
-                <Plug className="h-5 w-5 shrink-0 text-muted-foreground" />
+                <div className="flex min-w-0 basis-full items-start gap-3">
+                <Plug className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{c.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">{tr(KIND_LABEL[c.kind])}{c.url ? ` · ${c.url}` : ""}{c.description ? ` · ${c.description}` : ""}</p>
+                  <p className="break-words text-sm font-medium">{c.name}</p>
+                  <p className="break-all text-xs text-muted-foreground">{tr(KIND_LABEL[c.kind])}{c.url ? ` · ${c.url}` : ""}{c.description ? ` · ${c.description}` : ""}</p>
                   {c.kind === "mcp_server" && (
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="break-words text-xs text-muted-foreground">
                       {c.auth_type !== "none" && (c.credential_hint ? `${tr("Key")}: ${c.credential_hint}` : tr("No key saved yet"))}
                       {c.last_check_status === "ok" && ` · ${tr("Connected")}: ${c.tool_count ?? 0} ${tr("tools")}`}
                       {c.last_check_status === "failed" && ` · ${tr("Connection failed")}: ${c.last_check_error ?? ""}`}
                     </p>
                   )}
                 </div>
+                </div>
+                <div className="flex basis-full flex-wrap items-center gap-2 pl-8">
                 {busy === c.id && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
                 {canManage && c.kind === "mcp_server" && c.auth_type !== "none" && (
                   <Button size="sm" variant="outline" className="h-8" disabled={busy !== null} onClick={() => { setKeyValue(""); setKeyFor(c); }}><KeyRound className="mr-1 h-3.5 w-3.5" />{tr(c.credential_hint ? "Change key" : "Add key")}</Button>
@@ -244,6 +247,7 @@ export default function LeahPlugins() {
                 {(canManage || c.created_by === user?.id) && (
                   <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={tr("Delete")} onClick={() => void remove(c)}><Trash2 className="h-4 w-4" /></Button>
                 )}
+                </div>
               </div>
             ))}
           </CardContent>
