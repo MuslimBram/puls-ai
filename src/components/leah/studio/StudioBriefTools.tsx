@@ -1,0 +1,69 @@
+import { useEffect, useState, type RefObject } from "react";
+import { Link } from "react-router-dom";
+import { Bold, ChevronDown, Link2, Plus, Sparkles, Strikethrough, Underline } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+
+export type StudioProvider = { provider: string; model: string | null; validation_status?: string };
+type PlatformModel = { provider: string; model: string; label: string };
+const iconButton = "rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground";
+
+/** Choose which AI prepares the draft: Auto, the workspace's own key, or a Pulse AI platform model. */
+export function StudioModelPicker({ session, providers, value, onChange }: { session: string; providers: StudioProvider[]; value: string; onChange: (provider: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [platform, setPlatform] = useState<PlatformModel[]>([]);
+  // The platform models are fetched only when the menu is first opened.
+  useEffect(() => {
+    if (!session || !open || platform.length) return;
+    let live = true;
+    void supabase.functions.invoke<{ platform?: PlatformModel[] }>("leah-chat", { body: { action: "models" }, headers: { "X-Leah-Session": session } })
+      .then(({ data }) => { if (live) setPlatform(data?.platform ?? []); });
+    return () => { live = false; };
+  }, [session, open, platform.length]);
+  const own = providers.find((p) => p.provider === value);
+  const shared = platform.find((m) => m.provider === value);
+  const name = value === "auto" ? "Auto" : own?.model || shared?.label || value;
+  const note = value === "auto" ? "E rekomanduar · Pulse AI zgjedh" : own ? "Çelësi i hapësirës tënde" : "Platforma Pulse AI";
+  const choose = (provider: string) => { onChange(provider); setOpen(false); };
+  return (
+    <div className="relative">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-xs hover:bg-muted">
+        <Sparkles className="size-4 shrink-0 text-primary" />
+        <span><span className="block font-medium">{name}</span><span className="block text-[10px] text-muted-foreground">{note}</span></span>
+        <ChevronDown className={`size-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div className="absolute left-0 top-full z-30 mt-2 w-80 overflow-hidden rounded-xl border bg-card shadow-2xl">
+        <div className="border-b px-3 py-3 text-sm font-semibold">Zgjidh modelin</div>
+        <div className="max-h-[50vh] overflow-y-auto p-1">
+          <button type="button" onClick={() => choose("auto")} className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted ${value === "auto" ? "bg-primary/10" : ""}`}><Sparkles className="mt-0.5 size-4 text-primary" /><span><span className="block text-sm font-medium">Auto · e rekomanduar</span><span className="block text-xs text-muted-foreground">Zgjedh gjithmonë modelin më të mirë të vlerësuar</span></span></button>
+          {providers.map((p) => <button key={p.provider} type="button" onClick={() => choose(p.provider)} className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted ${value === p.provider ? "bg-primary/10" : ""}`}><Sparkles className="mt-0.5 size-4 text-orange-400" /><span><span className="block text-sm font-medium">{p.model || p.provider}</span><span className="block text-xs text-muted-foreground">{p.provider} · çelësi yt</span></span></button>)}
+          {platform.filter((m) => !providers.some((p) => p.provider === m.provider)).map((m) => <button key={m.provider} type="button" onClick={() => choose(m.provider)} className={`flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted ${value === m.provider ? "bg-primary/10" : ""}`}><Sparkles className="mt-0.5 size-4 text-sky-400" /><span><span className="block text-sm font-medium">{m.label}</span><span className="block text-xs text-muted-foreground">{m.model}</span></span></button>)}
+          <Link to="/leah/providers" className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-primary hover:bg-muted"><Plus className="size-4" />Lidh një AI tjetër me çelës API</Link>
+        </div>
+      </div>}
+    </div>
+  );
+}
+
+/** Bold, underline, strike and link marks around the selected words of the brief. */
+export function StudioFormatBar({ textareaRef, value, onChange }: { textareaRef: RefObject<HTMLTextAreaElement>; value: string; onChange: (value: string) => void }) {
+  const wrap = (prefix: string, suffix: string) => {
+    const element = textareaRef.current;
+    const start = element?.selectionStart ?? value.length;
+    const end = element?.selectionEnd ?? value.length;
+    const selected = value.slice(start, end) || "teksti";
+    onChange(value.slice(0, start) + prefix + selected + suffix + value.slice(end));
+    requestAnimationFrame(() => {
+      element?.focus();
+      const cursor = start + prefix.length + selected.length + suffix.length;
+      element?.setSelectionRange(cursor, cursor);
+    });
+  };
+  return (
+    <div className="flex items-center gap-1" role="toolbar" aria-label="Formatimi i përshkrimit">
+      <button type="button" className={iconButton} onClick={() => wrap("**", "**")} aria-label="Të trasha"><Bold className="size-4" /></button>
+      <button type="button" className={iconButton} onClick={() => wrap("<u>", "</u>")} aria-label="Nënvizo"><Underline className="size-4" /></button>
+      <button type="button" className={iconButton} onClick={() => wrap("~~", "~~")} aria-label="Hiq vijë"><Strikethrough className="size-4" /></button>
+      <button type="button" className={iconButton} onClick={() => wrap("[", "](https://)")} aria-label="Fut lidhje"><Link2 className="size-4" /></button>
+    </div>
+  );
+}
