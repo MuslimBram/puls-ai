@@ -334,6 +334,30 @@ export async function handleLeahMedia(client: Db, session: MediaSession, body: R
     if (editing && countError) return [503, { error: "Unable to verify image quota" }];
     if ((count ?? 0) >= DAILY_LIMIT[kind]) return [429, { error: `Daily ${kind} limit reached (${DAILY_LIMIT[kind]})` }];
 
+    if (source) {
+      // Keep the user's draft photo and prompt out of the workspace chat,
+      // shared attachment storage, and shared history. Record just quota/job status.
+      const attempt = imageEditAttempt(prompt, source, editKey);
+      const { data: entry, error: createError } = await db.from("leah_media_jobs").insert({
+        workspace_id: session.workspaceId, user_id: session.userId, thread_id: null,
+        kind: "image", prompt: "LEAH Studio image edit", provider: attempt.provider, model: attempt.model, status: "running",
+      }).select("id").single();
+      if (createError || !entry) return [503, { error: "Could not start Studio image edit" }];
+      try {
+        const file = await attempt.run();
+        if (!file.bytes.length || file.bytes.length > 4 * 1024 * 1024) throw new Error("Image output is oversized");
+        let binary = "";
+        for (let offset = 0; offset < file.bytes.length; offset += 0x4000) {
+          binary += String.fromCharCode(...file.bytes.subarray(offset, offset + 0x4000));
+        }
+        const result = await update(entry.id, { status: "succeeded", error: null });
+        return [200, { id: result.id, kind: "image", status: "succeeded", image_base64: btoa(binary) }];
+      } catch {
+        await update(entry.id, { status: "failed", error: "Studio image edit failed" }).catch(() => undefined);
+        return [502, { error: "Studio image edit failed" }];
+      }
+    }
+
     let threadId: string | null = null;
     if (typeof body.thread_id === "string" && /^[0-9a-f-]{36}$/i.test(body.thread_id)) {
       const { data: t } = await db.from("leah_work_threads").select("id").eq("id", body.thread_id).eq("workspace_id", session.workspaceId).maybeSingle();
@@ -355,7 +379,7 @@ export async function handleLeahMedia(client: Db, session: MediaSession, body: R
     jobId = created.id;
 
     const job = created as Job;
-    const result = kind === "image" ? await runChain(job, source ? [imageEditAttempt(prompt, source, editKey)] : imageAttempts(prompt))
+    const result = kind === "image" ? await runChain(job, imageAttempts(prompt))
       : kind === "video" ? await startVideo(job)
       : await runChain(job, voiceAttempts(prompt, typeof media.voice === "string" ? media.voice : "nova"));
     return [200, { ...view(result), thread_id: threadId }];

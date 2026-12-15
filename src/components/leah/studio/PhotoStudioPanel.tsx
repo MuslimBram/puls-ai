@@ -134,11 +134,11 @@ export function PhotoStudioPanel({ value, onChange, sessionToken }: Props) {
         headers: { "x-leah-session": sessionToken },
         body: { action: "media", media: { kind: "image", prompt: prompt.trim(), image_edit: encoded } },
       });
-      if (error || data?.status !== "succeeded" || typeof data.output_path !== "string") {
+      if (error || data?.status !== "succeeded" || typeof data.image_base64 !== "string" || data.image_base64.length > 5_600_000) {
         throw new Error("Redaktimi me AI nuk u krye. Kontrollo nëse është aktiv dhe nëse ke kuotë; mjetet manuale mbeten të hapura.");
       }
-      const { data: blob, error: downloadError } = await supabase.storage.from("leah-attachments").download(data.output_path);
-      if (downloadError || !blob) throw new Error("Rezultati i AI-së nuk u shkarkua.");
+      const bytes = Uint8Array.from(atob(data.image_base64), (c) => c.charCodeAt(0));
+      const blob = new Blob([bytes], { type: "image/png" });
       const id = crypto.randomUUID();
       await localAsset(id, new File([blob], "edit.png", { type: "image/png" }));
       setAiResult({ id, url: URL.createObjectURL(blob) });
