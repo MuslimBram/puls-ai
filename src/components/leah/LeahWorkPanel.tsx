@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { StudioProjectList } from "./studio/StudioProjectList";
 import { listStudioProjects, type StudioSummary } from "./studio/studioProjects";
 import { AppWindow, ArrowLeft, ExternalLink, FileText, FileUp, Globe, LayoutTemplate, LibraryBig, Loader2, PanelRight, Plug, Plus, Presentation, Sheet } from "lucide-react";
@@ -9,11 +8,14 @@ import { PANEL_FRAME_NAME, closePanelPage, openPanelPage, toggleWorkPanel, useLa
 import { LeahAnnotator } from "@/components/leah/LeahAnnotator";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
-export type LeahPanelImage = { id: string; path: string; label: string };
+export type LeahPanelResult = { id: string; path: string; kind: "image" | "video" | "voice"; label: string };
+export type LeahPanelImage = LeahPanelResult;
 export type LeahOutputKind = "page" | "document" | "presentation" | "spreadsheet" | "site";
 
 type Props = {
-  images: LeahPanelImage[];
+  results: LeahPanelResult[];
+  /** Adds a written correction (with the time in a video or voice) to the message being written. */
+  onNote: (text: string) => void;
   workspaceId?: string;
   latestText: string | null;
   attachmentNames: string[];
@@ -70,8 +72,36 @@ export function LeahCreateMenus({ onCreate, onPickFiles }: { onCreate: (kind: Le
   );
 }
 
+/** A video or a voice with a note box: the note carries the second it refers to, so LEAH knows what to change and where. */
+function TimedNote({ kind, src, label, onNote }: { kind: "video" | "voice"; src: string; label: string; onNote: (text: string) => void }) {
+  const tr = useTr();
+  const media = useRef<HTMLVideoElement & HTMLAudioElement>(null);
+  const [seconds, setSeconds] = useState(0);
+  const [note, setNote] = useState("");
+  const stamp = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+  const track = () => setSeconds(media.current?.currentTime ?? 0);
+  const send = () => {
+    const text = note.trim();
+    if (!text) return;
+    onNote(`[${label} · ${stamp}] ${text}`);
+    setNote("");
+  };
+  const handlers = { onTimeUpdate: track, onPause: track, onSeeked: track };
+  return (
+    <div className="space-y-2">
+      {kind === "video"
+        ? <video ref={media} src={src} controls className="max-h-[360px] w-full rounded-lg bg-black" {...handlers} />
+        : <audio ref={media} src={src} controls className="w-full" {...handlers} />}
+      <label className="block text-xs text-muted-foreground">{tr("What should change at")} {stamp}?
+        <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} rows={2} className="mt-1 block w-full rounded-md border bg-background px-2 py-1 text-sm text-foreground" placeholder={tr("Pause at the moment, then write the change.")} />
+      </label>
+      <button type="button" disabled={!note.trim()} onClick={send} className="rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-40">{tr("Add note to the chat")}</button>
+    </div>
+  );
+}
+
 /** The right-hand area of LEAH: results (create + the latest ones) and sources. */
-export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, workspaceId }: Props) {
+export function LeahWorkPanel({ results, onNote, latestText, attachmentNames, onAttach, workspaceId }: Props) {
   const tr = useTr();
   const { panelPage, panelOpen } = useLayoutPanels();
   const [projects, setProjects] = useState<{ workspace: string; rows: StudioSummary[] } | null>(null);
@@ -84,7 +114,10 @@ export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, w
   }, [workspaceId, panelOpen]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
-  const selected = images.find((image) => image.id === selectedId) ?? images[images.length - 1] ?? null;
+  const selected = results.find((result) => result.id === selectedId) ?? results[results.length - 1] ?? null;
+  // A new result takes the place of the one shown before.
+  const resultCount = results.length;
+  useEffect(() => { setSelectedId(null); }, [resultCount]);
 
   useEffect(() => {
     setUrl(null);
@@ -111,26 +144,28 @@ export function LeahWorkPanel({ images, latestText, attachmentNames, onAttach, w
   return (
     <div className="flex h-full flex-col gap-5 overflow-y-auto p-4">
       <section className="space-y-2 border-b pb-4">
-        <Link to="/leah/studio" className="flex items-center gap-2 text-sm font-semibold text-primary hover:underline"><LibraryBig className="size-4" /> LEAH Studio</Link>
+        <button type="button" onClick={() => openPanelPage("/leah/studio")} className="flex items-center gap-2 text-sm font-semibold text-primary hover:underline"><LibraryBig className="size-4" /> LEAH Studio</button>
         {projects?.workspace === workspaceId && projects && <StudioProjectList small rows={projects.rows} />}
-        <Link to="/leah/materiale" className="text-xs underline">{tr("Search public media")}</Link>
+        <button type="button" onClick={() => openPanelPage("/leah/materiale")} className="text-xs underline">{tr("Search public media")}</button>
       </section>
       <section className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className={sectionTitle}>{tr("Results")}</h2>
         </div>
-        {images.length > 1 && (
-          <div className="flex gap-2 overflow-x-auto pb-1" role="listbox" aria-label={tr("Generated images")}>
-            {images.map((image) => (
-              <button key={image.id} type="button" role="option" aria-selected={image.id === selected?.id} onClick={() => setSelectedId(image.id)} className={`shrink-0 rounded-md border px-2 py-1 text-xs ${image.id === selected?.id ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted"}`}>
-                {image.label}
+        {results.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto pb-1" role="listbox" aria-label={tr("Generated results")}>
+            {results.map((result) => (
+              <button key={result.id} type="button" role="option" aria-selected={result.id === selected?.id} onClick={() => setSelectedId(result.id)} className={`shrink-0 rounded-md border px-2 py-1 text-xs ${result.id === selected?.id ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted"}`}>
+                {result.label}
               </button>
             ))}
           </div>
         )}
         {selected
-          ? url ? <LeahAnnotator src={url} onAttach={onAttach} /> : <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-          : <p className="text-sm text-muted-foreground">{tr("Create a result with + or ask LEAH for an image. Images appear here so you can mark them up.")}</p>}
+          ? !url ? <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            : selected.kind === "image" ? <LeahAnnotator src={url} onAttach={onAttach} />
+            : <TimedNote key={selected.id} kind={selected.kind} src={url} label={selected.label} onNote={onNote} />
+          : <p className="text-sm text-muted-foreground">{tr("Create a result with + or ask LEAH for an image, video or voice. Results appear here so you can mark them up.")}</p>}
         {latestText && (
           <div>
             <h3 className="mb-1 mt-2 text-xs font-medium text-muted-foreground">{tr("Latest answer")}</h3>
