@@ -68,3 +68,16 @@ describe("LEAH website and app studio", () => {
     expect(screen.getByText("Partneri juaj digjital")).toBeInTheDocument();
   });
 });
+
+describe("sections are collapsed and open one at a time", () => {
+  it("shows a section's fields only after its button is pressed", () => {
+    const value = { webSpec: { title: "T", summary: "S", accent: "#395678", sections: [{ eyebrow: "", heading: "Njëra", body: "Teksti një", bullets: [] }, { eyebrow: "", heading: "Tjetra", body: "Teksti dy", bullets: [] }], items: [] } };
+    render(<WebStudioPanel kind="website" value={value} onChange={() => {}} />);
+    expect(screen.queryByDisplayValue("Teksti një")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Hap seksionin 1" }));
+    expect(screen.getByDisplayValue("Teksti një")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hap seksionin 2" }));
+    expect(screen.queryByDisplayValue("Teksti një")).toBeNull();
+    expect(screen.getByDisplayValue("Teksti dy")).toBeInTheDocument();
+  });
+});

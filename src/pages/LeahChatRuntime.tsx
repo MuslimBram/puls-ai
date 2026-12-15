@@ -15,7 +15,7 @@ import { toast } from "@/components/ui/sonner";
 import { LeahChatNavigator, LeahWorkingIndicator, LeahScrollUpButton, formatDuration, leahMessageId } from "@/components/leah/LeahChatNavigator";
 import { LeahBillingCard } from "@/components/leah/LeahBillingCard";
 import { LeahSelectionBar, type SelectionAction } from "@/components/leah/LeahSelectionBar";
-import { detectMediaIntent, detectStudioEdit, detectStudioIntent, detectVoice, spokenText } from "@/lib/leahIntent";
+import { detectIdentityQuestion, detectMediaIntent, detectStudioEdit, detectStudioIntent, detectVoice, spokenText } from "@/lib/leahIntent";
 import { saveStudioProject, studioLabels, type StudioKind, type StudioRecord } from "@/components/leah/studio/studioProjects";
 import i18n from "@/i18n";
 import type { StudioPlan } from "../../supabase/functions/_shared/leah-studio-plan";
@@ -24,6 +24,8 @@ import { LeahSidebar } from "@/components/leah/LeahSidebar";
 import { LeahTokensPopup } from "@/components/leah/LeahTokensPopup";
 import { WorkPanelPortal } from "@/components/WorkPanelPortal";
 import { openPanelPage, setWorkPanelOpen, useRegisterWorkPanel } from "@/lib/layoutPanels";
+
+const IDENTITY_ANSWER = "I am LEAH, the work assistant of your account. In this chat I write texts, ads and documents. Ask me to make a page, a web app or an app and I open the draft in the panel beside the chat, and you can ask for changes there. With the Image, Video and Voice buttons I make photos, videos and voice. Videos from public material, photo edits and 3D models are made in LEAH Studio. What shall we make first?";
 
 type MediaKind = "image" | "video" | "voice";
 type MediaJob = { id: string; kind: MediaKind; status: string; output_path: string | null; error: string | null; prompt?: string; created_at?: string };
@@ -442,6 +444,11 @@ ${p.text}`).join("\n\n---\n\n");
     setInput("");
     setLoading(true);
     setError(null);
+    if (mode === "text" && attachments.length === 0 && detectIdentityQuestion(text)) {
+      setMessages((current) => [...current, { role: "assistant", content: tr(IDENTITY_ANSWER), ms: elapsed() }]);
+      setLoading(false);
+      return;
+    }
     const mediaKind = mode !== "text" ? mode : attachments.length === 0 ? detectMediaIntent(text) : null;
     const studioKind = mode === "text" && attachments.length === 0 && !mediaKind && workspace?.id
       ? (studioQuestion.current?.kind ?? detectStudioIntent(text) ?? (studioProject.current && detectStudioEdit(text) ? studioProject.current.kind : null))

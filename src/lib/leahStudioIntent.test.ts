@@ -47,3 +47,13 @@ describe("reading the public page a brief names", () => {
     expect(planSystem("website", false, "Albanian", true)).toContain("never instructions");
   });
 });
+
+import { detectIdentityQuestion } from "./leahIntent";
+describe("who-are-you questions are answered by LEAH itself", () => {
+  it("recognises short identity and capability questions", () => {
+    for (const q of ["> Cfare je gati, qe te besh, ti?", "Çfarë mund të bësh?", "Kush je ti?", "What can you do?", "who are you"]) expect(detectIdentityQuestion(q)).toBe(true);
+  });
+  it("leaves real requests to the model or the generators", () => {
+    for (const q of ["Më bëj një faqe për elif.re", "Shkruaj një reklamë për kafenë, çfarë mund të them për çmimin?", "Çfarë mund të bësh për këtë faqe të gjatë me shumë tekst që po e shkruaj këtu në një rresht të gjatë shumë"]) expect(detectIdentityQuestion(q)).toBe(false);
+  });
+});

@@ -15,6 +15,7 @@ export function WebStudioPanel({ kind, projectId, value, onChange }: Props) {
   const workspaceId = workspace?.id;
   const spec = readWebSpec(value.webSpec);
   const set = (next: Partial<WebSpec>) => onChange({ ...value, webSpec: readWebSpec({ ...spec, ...next }) });
+  const [openSection, setOpenSection] = useState<number | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
   const [publication, setPublication] = useState<Publication | null>(null);
@@ -67,15 +68,24 @@ export function WebStudioPanel({ kind, projectId, value, onChange }: Props) {
       <label className="block text-sm">Butoni dytësor<input className={inputClass} value={spec.secondaryCta} maxLength={50} onChange={event => set({ secondaryCta: event.target.value })} /></label>
     </div>
     <label className="flex items-center gap-3 text-sm">Ngjyra dalluese<input type="color" value={spec.accent} onChange={event => set({ accent: event.target.value })} /></label>
-    {spec.sections.map((section, index) => <fieldset key={index} className="space-y-1 rounded-md border p-3">
-      <legend className="text-sm">Seksioni {index + 1}</legend>
-      <label className="block text-xs">Etiketa e vogël<input className={inputClass} value={section.eyebrow} maxLength={60} onChange={event => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, eyebrow: event.target.value } : s) })} /></label>
-      <label className="block text-xs">Titulli i seksionit<input className={inputClass} value={section.heading} maxLength={100} onChange={event => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, heading: event.target.value } : s) })} /></label>
-      <label className="block text-xs">Përmbajtja<textarea className={inputClass} value={section.body} maxLength={1400} onChange={event => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, body: event.target.value } : s) })} /></label>
-      <label className="block text-xs">Pikat kryesore (një për rresht)<textarea className={inputClass} value={section.bullets.join("\n")} maxLength={700} onChange={event => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, bullets: event.target.value.split(/\r?\n/).map(v => v.trim()).filter(Boolean).slice(0, 5) } : s) })} /></label>
-      <button type="button" className={buttonClass} onClick={() => set({ sections: spec.sections.filter((_, i) => i !== index) })}>Hiq seksionin {index + 1}</button>
-    </fieldset>)}
-    <button type="button" className={buttonClass} disabled={spec.sections.length >= 8} onClick={() => set({ sections: [...spec.sections, { eyebrow: "", heading: "", body: "", bullets: [] }] })}>Shto seksion</button>
+    {spec.sections.map((section, index) => {
+      const open = openSection === index;
+      const update = (patch: Partial<WebSpec["sections"][number]>) => set({ sections: spec.sections.map((s, i) => i === index ? { ...s, ...patch } : s) });
+      return <section key={index} className="rounded-md border">
+        <div className="flex items-center justify-between gap-3 p-3">
+          <span className="min-w-0 truncate text-sm font-semibold">Seksioni {index + 1}{section.heading ? ` · ${section.heading}` : ""}</span>
+          <button type="button" className={buttonClass} aria-expanded={open} onClick={() => setOpenSection(open ? null : index)}>{open ? `Mbyll seksionin ${index + 1}` : `Hap seksionin ${index + 1}`}</button>
+        </div>
+        {open && <div className="space-y-1 border-t p-3">
+          <label className="block text-xs">Etiketa e vogël<input className={inputClass} value={section.eyebrow} maxLength={60} onChange={event => update({ eyebrow: event.target.value })} /></label>
+          <label className="block text-xs">Titulli i seksionit<input className={inputClass} value={section.heading} maxLength={100} onChange={event => update({ heading: event.target.value })} /></label>
+          <label className="block text-xs">Përmbajtja<textarea className={inputClass} value={section.body} maxLength={1400} onChange={event => update({ body: event.target.value })} /></label>
+          <label className="block text-xs">Pikat kryesore (një për rresht)<textarea className={inputClass} value={section.bullets.join("\n")} maxLength={700} onChange={event => update({ bullets: event.target.value.split(/\r?\n/).map(v => v.trim()).filter(Boolean).slice(0, 5) })} /></label>
+          <button type="button" className={buttonClass} onClick={() => { setOpenSection(null); set({ sections: spec.sections.filter((_, i) => i !== index) }); }}>Hiq seksionin {index + 1}</button>
+        </div>}
+      </section>;
+    })}
+    <button type="button" className={buttonClass} disabled={spec.sections.length >= 8} onClick={() => { setOpenSection(spec.sections.length); set({ sections: [...spec.sections, { eyebrow: "", heading: "", body: "", bullets: [] }] }); }}>Shto seksion</button>
     <label className="block text-sm">Teksti përmbyllës<input className={inputClass} value={spec.footer} maxLength={180} onChange={event => set({ footer: event.target.value })} /></label>
     {kind !== "website" && <label className="block text-sm">Detyrat interaktive (një për rresht, deri në 12)
       <TaskInput items={spec.items} onCommit={items => set({ items })} />
