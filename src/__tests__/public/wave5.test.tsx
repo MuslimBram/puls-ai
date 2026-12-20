@@ -156,8 +156,8 @@ describe("Wave 5 localization helpers", () => {
   it("localizes locale-aware nav links and preserves the standalone Lidhjet route", () => {
     allPublicNavItems.forEach((item) => {
       const localized = localizePublicPath(item.href, "sq");
-      if (item.href === "/lidhjet-public") {
-        expect(localized).toBe("/lidhjet-public");
+      if (item.href === "/lidhjet-public" || item.href === "/hook-studio-public") {
+        expect(localized).toBe(item.href);
       } else {
         expect(localized).toMatch(/^\/sq(?:\/|$)/);
       }
