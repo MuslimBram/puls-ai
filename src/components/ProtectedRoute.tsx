@@ -71,10 +71,11 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const isOwner = userRoles?.includes("super_admin") ?? false;
   const isPlatformAdmin = isOwner || (userRoles?.includes("admin") ?? false);
   const path = location.pathname;
-  // Pages that stay open without a package: paying, Lidhjet (free), earnings, security.
+  // Pages that stay open without a package: paying, Lidhjet and Hook Studio (free), earnings, security.
   const alwaysOpen =
     ["/complete-payment", "/subscription", "/pricing", "/session-security", "/partner"].includes(path) ||
     path.startsWith("/lidhjet") ||
+    path.startsWith("/hook-studio") ||
     (isPlatformAdmin && path.startsWith("/admin"));
 
   let accessEnded = false;
@@ -115,6 +116,9 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
               </Button>
               <Button variant="outline" onClick={() => (window.location.href = "/lidhjet")}>
                 {tr("Lidhjet (free)")}
+              </Button>
+              <Button variant="outline" onClick={() => (window.location.href = "/hook-studio")}>
+                {tr("Hook Studio (free)")}
               </Button>
             </div>
           </div>

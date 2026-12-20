@@ -41,7 +41,7 @@ export default function MemberAccessNotice({ mode = "auto" }: { mode?: "auto" | 
   const next = encodeURIComponent(pathname + search);
 
   if (!info) {
-    const suggestions = ["/dashboard", "/inbox", "/leads", "/crm", "/lidhjet", "/help-center"];
+    const suggestions = ["/dashboard", "/inbox", "/leads", "/crm", "/lidhjet", "/hook-studio", "/help-center"];
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="w-full max-w-lg text-center">

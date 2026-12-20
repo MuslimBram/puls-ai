@@ -40,6 +40,7 @@ export const platformNavItems: NavItem[] = [
 /** Standalone top-level nav items */
 export const standaloneNavItems: NavItem[] = [
   { labelKey: "nav.standalone.lidhjet", href: "/lidhjet-public", free: true },
+  { labelKey: "nav.standalone.hookStudio", href: "/hook-studio-public", free: true },
   { labelKey: "nav.standalone.pricing", href: "/pricing" },
   { labelKey: "nav.standalone.security", href: "/security" },
 ];

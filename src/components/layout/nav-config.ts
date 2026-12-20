@@ -126,6 +126,7 @@ export const businessNavGroups: NavGroup[] = [
       { href: "/leads", label: "Leads", icon: Target, requiredPermission: "canViewCRM" },
       { href: "/crm", label: "CRM", icon: Briefcase, requiredPermission: "canViewCRM" },
       { href: "/lidhjet", label: "Lidhjet", icon: Globe, badge: "FREE" },
+      { href: "/hook-studio", label: "Hook Studio", icon: Sparkles, badge: "FREE" },
       { href: "/leah", label: "LEAH", icon: Brain },
     ],
   },
@@ -209,6 +210,7 @@ export const freelancerNavGroups: NavGroup[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { href: "/lidhjet", label: "Lidhjet", icon: Globe, badge: "FREE" },
+      { href: "/hook-studio", label: "Hook Studio", icon: Sparkles, badge: "FREE" },
       { href: "/inbox", label: "Inbox", icon: Inbox },
       { href: "/leads", label: "Leads", icon: Target },
       { href: "/crm", label: "CRM", icon: Briefcase },
@@ -268,6 +270,7 @@ export const agentNavGroups: NavGroup[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { href: "/lidhjet", label: "Lidhjet", icon: Globe, badge: "FREE" },
+      { href: "/hook-studio", label: "Hook Studio", icon: Sparkles, badge: "FREE" },
       { href: "/inbox", label: "Inbox", icon: Inbox, badge: "live" },
       { href: "/crm", label: "Contacts", icon: Briefcase },
       { href: "/helpdesk", label: "Helpdesk", icon: Headphones },
@@ -295,6 +298,7 @@ export const ambassadorNavGroups: NavGroup[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { href: "/lidhjet", label: "Lidhjet", icon: Globe, badge: "FREE" },
+      { href: "/hook-studio", label: "Hook Studio", icon: Sparkles, badge: "FREE" },
       { href: "/partner", label: "Partner Program", icon: Handshake },
       { href: "/wallet", label: "Wallet & Earnings", icon: Wallet },
       { href: "/analytics", label: "Analytics", icon: BarChart3 },

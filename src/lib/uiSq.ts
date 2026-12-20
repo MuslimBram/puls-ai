@@ -563,6 +563,7 @@ export const UI_SQ: Record<string, string> = {
   "; after that they are deleted from Pulse AI.": "; pas kësaj fshihen nga Pulse AI.",
   "Choose a package": "Zgjidh paketën",
   "Lidhjet (free)": "Lidhjet (falas)",
+  "Hook Studio (free)": "Hook Studio (falas)",
   "The account is deleted automatically in": "Llogaria fshihet automatikisht pas",
   "days unless you choose a package.": "ditësh nëse nuk zgjidhni paketë.",
   "The account can be deleted at any moment.": "Llogaria mund të fshihet në çdo moment.",

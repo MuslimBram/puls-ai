@@ -104,6 +104,8 @@ const Branding = lazy(() => import("./pages/Branding"));
 const SalesEngine = lazy(() => import("./pages/SalesEngine"));
 const FinancialIntelligence = lazy(() => import("./pages/FinancialIntelligence"));
 const LidhjetPublic = lazy(() => import("./pages/LidhjetPublic"));
+const HookStudioPublic = lazy(() => import("./pages/HookStudioPublic"));
+const HookStudio = lazy(() => import("./pages/HookStudio"));
 const SaaSHealth = lazy(() => import("./pages/SaaSHealth"));
 const ResellerDashboard = lazy(() => import("./pages/ResellerDashboard"));
 const MarketingAutomation = lazy(() => import("./pages/MarketingAutomation"));
@@ -226,6 +228,7 @@ const App = () => (
                   <Routes>
                 <Route path="/" element={<Index />} />
                 <Route path="/lidhjet-public" element={<Suspense fallback={<LazyFallback />}><LidhjetPublic /></Suspense>} />
+                <Route path="/hook-studio-public" element={<Suspense fallback={<LazyFallback />}><HookStudioPublic /></Suspense>} />
                 <Route path="/install" element={<Suspense fallback={<LazyFallback />}><InstallPage /></Suspense>} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
@@ -330,6 +333,7 @@ const App = () => (
                 <Route path="/admin" element={<AdminPage><Admin /></AdminPage>} />
                 <Route path="/admin/lidhjet" element={<AdminPage><LidhjetAdminModeration /></AdminPage>} />
                 <Route path="/lidhjet" element={<ProtectedPage><LidhjetOverview /></ProtectedPage>} />
+                <Route path="/hook-studio" element={<ProtectedPage><HookStudio /></ProtectedPage>} />
                 <Route path="/lidhjet/onboarding" element={<ProtectedPage><LidhjetOnboarding /></ProtectedPage>} />
                 <Route path="/lidhjet/feed" element={<ProtectedPage><LidhjetFeed /></ProtectedPage>} />
                 <Route path="/lidhjet/interests" element={<ProtectedPage><LidhjetInterests /></ProtectedPage>} />

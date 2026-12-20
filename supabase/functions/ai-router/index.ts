@@ -8,6 +8,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { getServiceKey } from "../_shared/admin-client.ts";
+import { handleHookStudio, hookStudioCors } from "./hook-studio.ts";
 import {
   finishAiUsageRequest,
   loadDurablyUnavailableProviders,
@@ -669,7 +670,7 @@ function failureCategoryForGovernance(error: unknown): DurableProviderFailureCat
 
 // ── MAIN HANDLER ──────────────────────────────────────────────
 serve(async (req: Request): Promise<Response> => {
-  if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
+  if (req.method === "OPTIONS") return new Response(null, { headers: { ...CORS, ...hookStudioCors(req) } });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
   const authHeader = req.headers.get("Authorization");
@@ -714,6 +715,12 @@ serve(async (req: Request): Promise<Response> => {
   };
   try { body = await req.json(); }
   catch { return json({ error: "Body i pavlefshëm" }, 400); }
+
+  // Hook Studio (free tool): signed-in users only; never reachable by internal callers.
+  if ((body as { hook_studio?: unknown }).hook_studio === true) {
+    if (!user) return json({ error: "Unauthorized" }, 401);
+    return handleHookStudio(req, body as unknown as Record<string, unknown>, user.id, supabase, CORS);
+  }
 
   const {
     messages, system_prompt: bodySystemPrompt, system: bodySystem,
