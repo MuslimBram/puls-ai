@@ -117,6 +117,9 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
               <Button variant="outline" onClick={() => (window.location.href = "/lidhjet")}>
                 {tr("Lidhjet (free)")}
               </Button>
+              <Button variant="outline" onClick={() => (window.location.href = "/hook-studio")}>
+                {tr("Hook Studio (free)")}
+              </Button>
             </div>
           </div>
         </div>
