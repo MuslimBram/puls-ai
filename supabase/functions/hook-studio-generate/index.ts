@@ -194,7 +194,10 @@ serve(async (req) => {
       ],
       tools: [{ type: "function", function: { name: spec.tool.name, description: "Return the result", parameters: spec.tool.parameters } }],
       tool_choice: { type: "function", function: { name: spec.tool.name } },
-    }, { userId, authHeader, taskType: "marketing_copy" });
+    // Internal system mode: Hook Studio is free for every signed-in user, including
+    // those with no workspace or package (ai-router would refuse them with 403).
+    // The user is already verified above and capped at DAILY_LIMIT per 24h.
+    }, { userId, taskType: "marketing_copy", allowInternalNoWorkspace: true });
 
     if (!aiRes.ok) {
       if (aiRes.status === 429) return json(req, { error: "rate_limited" }, 429);
