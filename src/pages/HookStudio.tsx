@@ -68,13 +68,19 @@ export default function HookStudio() {
   const generate = useMutation({
     mutationFn: async (m: Mode) => {
       const input = { niche, topic, story, tone, subniches: subniches.filter((s) => s.trim()), competitor };
-      const { data, error } = await supabase.functions.invoke("hook-studio-generate", { body: { mode: m, language, input } });
-      let code: string | undefined = data?.error;
-      const ctx = (error as { context?: Response } | null)?.context;
-      if (ctx && typeof ctx.json === "function") {
-        code = await ctx.json().then((b: { error?: string }) => b?.error).catch(() => undefined);
+      // Hook Studio runs inside ai-router (the multi-provider failover router).
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error("generic");
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ai-router`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ hook_studio: true, mode: m, language, input }),
+      });
+      const data = await res.json().catch(() => ({})) as { error?: string; generation?: Generation; remaining?: number };
+      if (!res.ok || data.error || !data.generation) {
+        const code = data.error;
+        throw new Error(code && KNOWN_ERRORS.includes(code) ? code : "generic");
       }
-      if (error || data?.error) throw new Error(code && KNOWN_ERRORS.includes(code) ? code : "generic");
       return data as { generation: Generation; remaining: number };
     },
     onSuccess: (data) => {

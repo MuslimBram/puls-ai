@@ -1,25 +1,55 @@
-// Hook Studio — free generator for viral hooks, a 30-day script calendar and
-// competitor hook rewrites. Every result is saved to the caller's own history
-// (public.hook_studio_generations, RLS: owner only).
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "npm:@supabase/supabase-js@2.57.2";
-import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
-import { buildCorsHeaders } from "../_shared/security-headers.ts";
+// Hook Studio — runs inside ai-router (body.hook_studio === true).
+// Free generator for viral hooks, a 30-day script calendar and competitor hook
+// rewrites. Every result is saved to the caller's own history
+// (public.hook_studio_generations, RLS: owner only). The AI call goes back
+// through ai-router in guarded internal mode, so it gets the same provider
+// failover and works for users with no workspace or package.
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { getServiceKey } from "../_shared/admin-client.ts";
-import { sanitizeText } from "../_shared/sanitize.ts";
 
-const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: false });
+const FIRST_PARTY_ORIGINS = new Set<string>([
+  "https://pulse-bos.com",
+  "https://www.pulse-bos.com",
+  "https://alfis.re",
+  "https://www.alfis.re",
+  "https://kohablerjeve.top",
+  "https://www.kohablerjeve.top",
+]);
+
+/** Echo a first-party browser origin; empty for anything else (base CORS stays). */
+export function hookStudioCors(req: Request): Record<string, string> {
+  const origin = req.headers.get("origin") ?? "";
+  let ok = FIRST_PARTY_ORIGINS.has(origin);
+  if (!ok) {
+    try {
+      const u = new URL(origin);
+      ok = u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1");
+    } catch { ok = false; }
+  }
+  return ok ? { "Access-Control-Allow-Origin": origin, "Vary": "Origin" } : {};
+}
+
+function stripHtml(input: string): string {
+  return input.replace(/<[^>]*>/g, "");
+}
+function sanitizeText(input: string, maxLength: number): string {
+  return stripHtml(input).substring(0, maxLength).trim();
+}
+
+function parseJsonLoose(text: string): unknown {
+  const t = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  try { return JSON.parse(t); } catch (first) {
+    const start = t.indexOf("{");
+    const end = t.lastIndexOf("}");
+    if (start !== -1 && end > start) return JSON.parse(t.slice(start, end + 1));
+    throw first;
+  }
+}
+
 const DAILY_LIMIT = 20;
-const MODEL = "google/gemini-3-flash-preview";
 
 type Mode = "hooks" | "calendar" | "competitor";
 type Lang = "en" | "sq";
-
-const json = (req: Request, body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { ...getCors(req), "Content-Type": "application/json" },
-  });
 
 function clean(value: unknown, max: number): string {
   return typeof value === "string" ? sanitizeText(value, max).trim() : "";
@@ -151,29 +181,55 @@ function buildRequest(mode: Mode, input: Record<string, unknown>, lang: Lang) {
   };
 }
 
-serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response(null, { headers: getCors(req) });
-  if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
+async function callRouter(system: string, user: string, maxTokens: number, userId: string, authHeader: string): Promise<string> {
+  const url = `${Deno.env.get("SUPABASE_URL")}/functions/v1/ai-router`;
+  const secret = Deno.env.get("INTERNAL_WEBHOOK_SECRET");
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const payload: Record<string, unknown> = {
+    task_type: "marketing_copy",
+    messages: [{ role: "user", content: user }],
+    system_prompt: system,
+    max_tokens: maxTokens,
+    user_id: userId,
+  };
+  if (secret) {
+    headers.Authorization = ["Bearer", getServiceKey()].join(" ");
+    headers["x-internal-secret"] = secret;
+    payload.internal_system_task = true;
+  } else {
+    headers.Authorization = authHeader;
+  }
+  const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(payload) });
+  const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+  if (!res.ok) {
+    const err = new Error(`ai-router ${res.status}: ${String(data.error ?? "")}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  return String(data.response ?? data.content ?? data.text ?? "");
+}
 
-  try {
-    const supabase = createClient(Deno.env.get("SUPABASE_URL") ?? "", getServiceKey() ?? "", {
-      auth: { persistSession: false },
+export async function handleHookStudio(
+  req: Request,
+  body: Record<string, unknown>,
+  userId: string,
+  supabase: SupabaseClient,
+  baseCors: Record<string, string>,
+): Promise<Response> {
+  const json = (b: unknown, status = 200) =>
+    new Response(JSON.stringify(b), {
+      status,
+      headers: { ...baseCors, ...hookStudioCors(req), "Content-Type": "application/json" },
     });
 
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) return json(req, { error: "Not authenticated" }, 401);
-    const { data: userData, error: userError } = await supabase.auth.getUser(authHeader.replace("Bearer ", ""));
-    if (userError || !userData.user) return json(req, { error: "Not authenticated" }, 401);
-    const userId = userData.user.id;
+  try {
+    const mode = body.mode as Mode;
+    if (!["hooks", "calendar", "competitor"].includes(mode)) return json({ error: "Invalid mode" }, 400);
+    const lang: Lang = body.language === "sq" ? "sq" : "en";
+    const input = (body.input && typeof body.input === "object") ? body.input as Record<string, unknown> : {};
 
-    const body = await req.json().catch(() => ({}));
-    const mode = body?.mode as Mode;
-    if (!["hooks", "calendar", "competitor"].includes(mode)) return json(req, { error: "Invalid mode" }, 400);
-    const lang: Lang = body?.language === "sq" ? "sq" : "en";
-    const input = (body?.input && typeof body.input === "object") ? body.input as Record<string, unknown> : {};
-
-    if (!clean(input.niche, 120)) return json(req, { error: "niche_required" }, 400);
-    if (mode === "competitor" && !clean(input.competitor, 2000)) return json(req, { error: "competitor_required" }, 400);
+    if (!clean(input.niche, 120)) return json({ error: "niche_required" }, 400);
+    if (mode === "competitor" && !clean(input.competitor, 2000)) return json({ error: "competitor_required" }, 400);
 
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { count } = await supabase
@@ -181,34 +237,30 @@ serve(async (req) => {
       .select("id", { count: "exact", head: true })
       .eq("user_id", userId)
       .gte("created_at", since);
-    if ((count ?? 0) >= DAILY_LIMIT) return json(req, { error: "daily_limit", limit: DAILY_LIMIT }, 429);
+    if ((count ?? 0) >= DAILY_LIMIT) return json({ error: "daily_limit", limit: DAILY_LIMIT }, 429);
 
     const spec = buildRequest(mode, input, lang);
-    const aiRes = await routerChatCompletion({
-      model: MODEL,
-      max_tokens: spec.maxTokens,
-      temperature: 0.8,
-      messages: [
-        { role: "system", content: `${BASE_RULES}\n- ${languageRule(lang)}` },
-        { role: "user", content: spec.user },
-      ],
-      tools: [{ type: "function", function: { name: spec.tool.name, description: "Return the result", parameters: spec.tool.parameters } }],
-      tool_choice: { type: "function", function: { name: spec.tool.name } },
-    // Internal system mode: Hook Studio is free for every signed-in user, including
-    // those with no workspace or package (ai-router would refuse them with 403).
-    // The user is already verified above and capped at DAILY_LIMIT per 24h.
-    }, { userId, taskType: "marketing_copy", allowInternalNoWorkspace: true });
+    const system = [
+      BASE_RULES,
+      `- ${languageRule(lang)}`,
+      "",
+      `Return ONLY a valid JSON object for function "${spec.tool.name}".`,
+      `JSON schema: ${JSON.stringify(spec.tool.parameters)}`,
+      "Do not wrap the JSON in markdown or add explanatory text.",
+    ].join("\n");
 
-    if (!aiRes.ok) {
-      if (aiRes.status === 429) return json(req, { error: "rate_limited" }, 429);
-      if (aiRes.status === 402) return json(req, { error: "ai_credits" }, 402);
-      throw new Error("AI generation failed");
+    let text: string;
+    try {
+      text = await callRouter(system, spec.user, spec.maxTokens, userId, req.headers.get("Authorization") ?? "");
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (status === 429) return json({ error: "rate_limited" }, 429);
+      if (status === 402) return json({ error: "ai_credits" }, 402);
+      throw e;
     }
 
-    const aiData = await aiRes.json();
-    const args = aiData.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
-    if (!args) throw new Error("Empty AI response");
-    const output = typeof args === "string" ? JSON.parse(args) : args;
+    const output = parseJsonLoose(text);
+    if (!output || typeof output !== "object" || Array.isArray(output)) throw new Error("Empty AI response");
 
     const { data: saved, error: saveError } = await supabase
       .from("hook_studio_generations")
@@ -217,9 +269,9 @@ serve(async (req) => {
       .single();
     if (saveError) throw new Error(`save failed: ${saveError.message}`);
 
-    return json(req, { success: true, generation: saved, remaining: Math.max(0, DAILY_LIMIT - (count ?? 0) - 1) });
+    return json({ success: true, generation: saved, remaining: Math.max(0, DAILY_LIMIT - (count ?? 0) - 1) });
   } catch (error) {
-    console.error("hook-studio-generate error:", error);
-    return json(req, { error: error instanceof Error ? error.message : "Unknown error" }, 500);
+    console.error("hook-studio error:", error);
+    return json({ error: "generic" }, 500);
   }
-});
+}
