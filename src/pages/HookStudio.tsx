@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { Copy, Loader2, Lock, Sparkles, Trash2 } from "lucide-react";
+import { Copy, FileText, Loader2, Lock, Mic, Sparkles, Star, Trash2 } from "lucide-react";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
@@ -14,21 +14,37 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 
-type Mode = "hooks" | "calendar" | "competitor";
+type Mode = "hooks" | "calendar" | "competitor" | "script";
 type Hook = { text: string; formula: string; why: string };
-type Day = { day: number; category: string; subniche: string; hook: string; script: string; visual_notes: string; cta: string };
+type Day = { day: number; category: string; subniche: string; hook: string; script: string; visual_notes: string; cta: string; comment_keyword?: string };
+type Parts = { hook: string; clarify: string; proof: string; twist: string; cta: string };
 type Rewrite = { text: string; angle: string };
-type Output = { hooks?: Hook[]; days?: Day[]; analysis?: string; rewrites?: Rewrite[] };
+type Output = {
+  hooks?: Hook[]; top3?: { index: number; reason: string }[]; days?: Day[]; analysis?: string; rewrites?: Rewrite[];
+  parts?: Parts; full?: string; short?: string;
+};
 type Generation = { id: string; mode: Mode; language: string; input: Record<string, unknown>; output: Output; created_at: string };
 
 const table = () => (supabase as unknown as SupabaseClient).from("hook_studio_generations");
-const KNOWN_ERRORS = ["niche_required", "competitor_required", "daily_limit", "rate_limited", "ai_credits"];
+const KNOWN_ERRORS = ["niche_required", "competitor_required", "hook_required", "daily_limit", "rate_limited", "ai_credits"];
+const PART_KEYS: (keyof Parts)[] = ["hook", "clarify", "proof", "twist", "cta"];
+const VOICE_KEY = "hook-studio-voice";
+
+function loadVoice(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(VOICE_KEY) ?? "[]");
+    return Array.isArray(v) ? [0, 1, 2].map((i) => (typeof v[i] === "string" ? v[i] : "")) : ["", "", ""];
+  } catch {
+    return ["", "", ""];
+  }
+}
 
 function asText(g: Generation): string {
   const o = g.output;
   if (g.mode === "hooks") return (o.hooks ?? []).map((h, i) => `${i + 1}. ${h.text}`).join("\n");
   if (g.mode === "calendar")
-    return (o.days ?? []).map((d) => `#${d.day} [${d.category} · ${d.subniche}]\nHOOK: ${d.hook}\n${d.script}\nCTA: ${d.cta}`).join("\n\n");
+    return (o.days ?? []).map((d) => `#${d.day} [${d.category} · ${d.subniche}]\nHOOK: ${d.hook}\n${d.script}\nCTA: ${d.cta}${d.comment_keyword ? ` (${d.comment_keyword})` : ""}`).join("\n\n");
+  if (g.mode === "script") return [o.full ?? "", o.short ? `\n---\n${o.short}` : ""].join("");
   return [o.analysis ?? "", ...(o.rewrites ?? []).map((r, i) => `${i + 1}. ${r.text}`)].join("\n");
 }
 
@@ -45,6 +61,15 @@ export default function HookStudio() {
   const [tone, setTone] = useState("");
   const [subniches, setSubniches] = useState(["", "", "", "", ""]);
   const [competitor, setCompetitor] = useState("");
+  const [scriptHook, setScriptHook] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [leadMagnet, setLeadMagnet] = useState("");
+  const [voice, setVoice] = useState<string[]>(loadVoice);
+  const voiceCount = voice.filter((v) => v.trim().length >= 20).length;
+
+  useEffect(() => {
+    try { localStorage.setItem(VOICE_KEY, JSON.stringify(voice)); } catch { /* storage unavailable */ }
+  }, [voice]);
   const [results, setResults] = useState<Partial<Record<Mode, Generation>>>({});
   const [remaining, setRemaining] = useState<number | null>(null);
 
@@ -67,7 +92,10 @@ export default function HookStudio() {
 
   const generate = useMutation({
     mutationFn: async (m: Mode) => {
-      const input = { niche, topic, story, tone, subniches: subniches.filter((s) => s.trim()), competitor };
+      const input = {
+        niche, topic, story, tone, subniches: subniches.filter((s) => s.trim()), competitor,
+        hook: scriptHook, keyword, lead_magnet: leadMagnet, voice: voice.filter((v) => v.trim().length >= 20),
+      };
       // Hook Studio runs inside ai-router (the multi-provider failover router).
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error("generic");
@@ -130,8 +158,18 @@ export default function HookStudio() {
           </div>
         )}
         {m === "competitor" && field("competitor", t("hookStudio.fields.competitor"), competitor, setCompetitor, t("hookStudio.fields.competitorPh"), true)}
+        {m === "script" && (
+          <>
+            {field("script-hook", t("hookStudio.fields.hook"), scriptHook, setScriptHook, t("hookStudio.fields.hookPh"), true)}
+            {field("keyword", t("hookStudio.fields.keyword"), keyword, (v) => setKeyword(v.replace(/\s+/g, "").toUpperCase().slice(0, 30)), t("hookStudio.fields.keywordPh"))}
+            {field("lead-magnet", t("hookStudio.fields.leadMagnet"), leadMagnet, setLeadMagnet, t("hookStudio.fields.leadMagnetPh"))}
+          </>
+        )}
         {m !== "competitor" && field(`story-${m}`, t("hookStudio.fields.story"), story, setStory, t("hookStudio.fields.storyPh"), true)}
-        {m === "calendar" && field("tone", t("hookStudio.fields.tone"), tone, setTone, t("hookStudio.fields.tonePh"))}
+        {(m === "calendar" || m === "script") && field(`tone-${m}`, t("hookStudio.fields.tone"), tone, setTone, t("hookStudio.fields.tonePh"))}
+        {voiceCount > 0 && (
+          <p className="flex items-center gap-1.5 text-xs text-primary"><Mic className="h-3.5 w-3.5" />{t("hookStudio.voice.active", { count: voiceCount })}</p>
+        )}
         <Button className="w-full" disabled={generate.isPending} onClick={() => generate.mutate(m)}>
           {generate.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
           {generate.isPending ? t("hookStudio.generating") : t("hookStudio.generate")}
@@ -153,20 +191,57 @@ export default function HookStudio() {
           </Button>
         </div>
         {g.mode === "hooks" &&
-          (o.hooks ?? []).map((h, i) => (
-            <Card key={i}>
+          (o.hooks ?? [])
+            .map((h, i) => ({ h, i, top: (o.top3 ?? []).find((x) => x.index === i + 1) }))
+            .sort((a, b) => Number(!!b.top) - Number(!!a.top))
+            .map(({ h, i, top }) => (
+            <Card key={i} className={top ? "border-primary" : undefined}>
               <CardContent className="space-y-2 p-4">
                 <div className="flex items-start justify-between gap-2">
-                  <Badge variant="secondary">{h.formula}</Badge>
+                  <div className="flex flex-wrap gap-1.5">
+                    {top && <Badge className="gap-1"><Star className="h-3 w-3" />{t("hookStudio.top3")}</Badge>}
+                    <Badge variant="secondary">{h.formula}</Badge>
+                  </div>
                   <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => copy(h.text)} aria-label={t("hookStudio.copy")}>
                     <Copy className="h-3.5 w-3.5" />
                   </Button>
                 </div>
                 <p className="font-semibold">{h.text}</p>
-                <p className="text-xs text-muted-foreground"><span className="font-medium">{t("hookStudio.why")}:</span> {h.why}</p>
+                <p className="text-xs text-muted-foreground"><span className="font-medium">{t("hookStudio.why")}:</span> {top?.reason || h.why}</p>
+                <Button size="sm" variant="outline" onClick={() => { setScriptHook(h.text); setMode("script"); }}>
+                  <FileText className="mr-1.5 h-3.5 w-3.5" />{t("hookStudio.makeScript")}
+                </Button>
               </CardContent>
             </Card>
           ))}
+        {g.mode === "script" && o.parts && (
+          <>
+            <Card>
+              <CardContent className="space-y-3 p-4">
+                {PART_KEYS.map((k) => (
+                  <div key={k}>
+                    <p className="text-xs font-semibold uppercase text-primary">{t(`hookStudio.parts.${k}`)}</p>
+                    <p className="text-sm">{o.parts?.[k]}</p>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+            {([["full", o.full], ["short", o.short]] as const).map(([k, text]) => text ? (
+              <Card key={k}>
+                <CardContent className="space-y-2 p-4">
+                  <div className="flex items-center justify-between">
+                    <Badge variant="secondary">{t(`hookStudio.scriptVersions.${k}`)}</Badge>
+                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => copy(text)} aria-label={t("hookStudio.copy")}>
+                      <Copy className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                  <p className="whitespace-pre-line text-sm">{text}</p>
+                  <p className="text-xs text-muted-foreground">{t("hookStudio.words", { count: text.trim().split(/\s+/).length })}</p>
+                </CardContent>
+              </Card>
+            ) : null)}
+          </>
+        )}
         {g.mode === "calendar" &&
           (o.days ?? []).map((d) => (
             <Card key={d.day}>
@@ -175,6 +250,7 @@ export default function HookStudio() {
                   <Badge>{t("hookStudio.day")} {d.day}</Badge>
                   <Badge variant="secondary">{t(`hookStudio.categories.${d.category}`, d.category)}</Badge>
                   <Badge variant="outline">{d.subniche}</Badge>
+                  {d.comment_keyword && <Badge variant="outline" className="border-primary text-primary">💬 {d.comment_keyword}</Badge>}
                   <Button size="icon" variant="ghost" className="ml-auto h-7 w-7" onClick={() => copy(`${d.hook}\n\n${d.script}\n\nCTA: ${d.cta}`)} aria-label={t("hookStudio.copy")}>
                     <Copy className="h-3.5 w-3.5" />
                   </Button>
@@ -228,15 +304,31 @@ export default function HookStudio() {
           </p>
         </div>
 
+        <details className="rounded-lg border bg-card p-4">
+          <summary className="flex cursor-pointer items-center gap-2 font-medium">
+            <Mic className="h-4 w-4 text-primary" />{t("hookStudio.voice.title")}
+            {voiceCount > 0 && <Badge variant="secondary">{voiceCount}/3</Badge>}
+          </summary>
+          <p className="mt-2 text-sm text-muted-foreground">{t("hookStudio.voice.desc")}</p>
+          <div className="mt-3 grid gap-2 md:grid-cols-3">
+            {voice.map((v, i) => (
+              <Textarea key={i} value={v} rows={4} maxLength={1500} placeholder={`${t("hookStudio.voice.samplePh")} ${i + 1}`}
+                onChange={(e) => setVoice((all) => all.map((x, j) => (j === i ? e.target.value : x)))} />
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">{t("hookStudio.voice.privacy")}</p>
+        </details>
+
         <Tabs value={mode} onValueChange={(v) => setMode(v as Mode | "history")}>
           <TabsList className="flex-wrap">
             <TabsTrigger value="hooks">{t("hookStudio.tabs.hooks")}</TabsTrigger>
+            <TabsTrigger value="script">{t("hookStudio.tabs.script")}</TabsTrigger>
             <TabsTrigger value="calendar">{t("hookStudio.tabs.calendar")}</TabsTrigger>
             <TabsTrigger value="competitor">{t("hookStudio.tabs.competitor")}</TabsTrigger>
             <TabsTrigger value="history">{t("hookStudio.tabs.history")}</TabsTrigger>
           </TabsList>
 
-          {(["hooks", "calendar", "competitor"] as Mode[]).map((m) => (
+          {(["hooks", "script", "calendar", "competitor"] as Mode[]).map((m) => (
             <TabsContent key={m} value={m}>
               <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
                 <div>{form(m)}</div>

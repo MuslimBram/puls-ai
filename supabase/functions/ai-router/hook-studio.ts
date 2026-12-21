@@ -48,7 +48,7 @@ function parseJsonLoose(text: string): unknown {
 
 const DAILY_LIMIT = 20;
 
-type Mode = "hooks" | "calendar" | "competitor";
+type Mode = "hooks" | "calendar" | "competitor" | "script";
 type Lang = "en" | "sq";
 
 function clean(value: unknown, max: number): string {
@@ -76,19 +76,67 @@ function buildRequest(mode: Mode, input: Record<string, unknown>, lang: Lang) {
     ? input.subniches.map((s) => clean(s, 80)).filter(Boolean).slice(0, 5)
     : [];
   const competitor = clean(input.competitor, 2000);
-
+  const hook = clean(input.hook, 300);
+  const keyword = clean(input.keyword, 30).replace(/\s+/g, "").toUpperCase();
+  const leadMagnet = clean(input.lead_magnet, 200);
+  // "My voice": up to 3 of the creator's own captions or scripts. Used to match
+  // style only; history stores how many were used, not the text.
+  const voice = Array.isArray(input.voice)
+    ? input.voice.map((v) => clean(v, 1500)).filter((v) => v.length >= 20).slice(0, 3)
+    : [];
+  const voiceBlock = voice.length
+    ? `\nCreator's own past writing (match vocabulary, sentence length, rhythm and attitude; never reuse its topics, facts or phrases):\n${voice.map((v, i) => `[${i + 1}] """${v}"""`).join("\n")}`
+    : "";
   const context = [
     `Niche: ${niche || "general"}`,
     topic && `Content focus: ${topic}`,
     subniches.length ? `Sub-niches: ${subniches.join(", ")}` : "",
     story && `Creator story / social proof (use only this, do not invent): ${story}`,
     tone && `Tone: ${tone}`,
-  ].filter(Boolean).join("\n");
+  ].filter(Boolean).join("\n") + voiceBlock;
+
+  if (mode === "script") {
+    const cta = keyword
+      ? `ask viewers to comment "${keyword}"${leadMagnet ? ` to get ${leadMagnet}` : ""}`
+      : "one clear action (follow, save or comment)";
+    return {
+      cleanInput: { niche, hook, keyword, lead_magnet: leadMagnet, story, tone, voice_samples: voice.length },
+      user: `${context}\n\nChosen hook: "${hook}"\n\nWrite a 30-45 second spoken script (about 80-110 words) from this hook in 5 parts:
+1. hook: the chosen hook, kept or lightly tightened.
+2. clarify: say plainly what the video is about and who it is for.
+3. proof: why the viewer should believe it, using only the creator story given; if none is given, use a concrete example or reasoning, never invented numbers or results.
+4. twist: the unexpected insight or the step most people miss.
+5. cta: ${cta}.
+Spoken style, short sentences, no jargon, no emojis. "full" is the 5 parts joined as one text to read aloud. Then write "short": the same script about 20% shorter, keeping the 5 parts and every number.`,
+      tool: {
+        name: "save_script",
+        parameters: {
+          type: "object",
+          properties: {
+            parts: {
+              type: "object",
+              properties: {
+                hook: { type: "string" }, clarify: { type: "string" }, proof: { type: "string" },
+                twist: { type: "string" }, cta: { type: "string" },
+              },
+              required: ["hook", "clarify", "proof", "twist", "cta"],
+              additionalProperties: false,
+            },
+            full: { type: "string" },
+            short: { type: "string", description: "About 20% shorter version" },
+          },
+          required: ["parts", "full", "short"],
+          additionalProperties: false,
+        },
+      },
+      maxTokens: 2500,
+    };
+  }
 
   if (mode === "hooks") {
     return {
-      cleanInput: { niche, topic, story, tone },
-      user: `${context}\n\nGenerate 15 hooks.`,
+      cleanInput: { niche, topic, story, tone, voice_samples: voice.length },
+      user: `${context}\n\nGenerate 15 hooks. Then pick the 3 strongest in "top3": their 1-based position in the list and one sentence on why.`,
       tool: {
         name: "save_hooks",
         parameters: {
@@ -107,8 +155,20 @@ function buildRequest(mode: Mode, input: Record<string, unknown>, lang: Lang) {
                 additionalProperties: false,
               },
             },
+            top3: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  index: { type: "integer", description: "1-based position in hooks" },
+                  reason: { type: "string" },
+                },
+                required: ["index", "reason"],
+                additionalProperties: false,
+              },
+            },
           },
-          required: ["hooks"],
+          required: ["hooks", "top3"],
           additionalProperties: false,
         },
       },
@@ -118,8 +178,8 @@ function buildRequest(mode: Mode, input: Record<string, unknown>, lang: Lang) {
 
   if (mode === "calendar") {
     return {
-      cleanInput: { niche, subniches, story, tone },
-      user: `${context}\n\nCreate a 30-day content calendar: 14 educational, 8 storytelling, 8 hyper-educational videos, spread evenly across the sub-niches. Each script 60-110 words, spoken style, ready to film.`,
+      cleanInput: { niche, subniches, story, tone, voice_samples: voice.length },
+      user: `${context}\n\nCreate a 30-day content calendar: 14 educational, 8 storytelling, 8 hyper-educational videos, spread evenly across the sub-niches. Each script 60-110 words, spoken style, ready to film. Give each day a short comment keyword (one word, capitals) that viewers comment to get a related free resource, and make the CTA ask for it. Do not repeat a keyword.`,
       tool: {
         name: "save_calendar",
         parameters: {
@@ -137,8 +197,9 @@ function buildRequest(mode: Mode, input: Record<string, unknown>, lang: Lang) {
                   script: { type: "string" },
                   visual_notes: { type: "string" },
                   cta: { type: "string" },
+                  comment_keyword: { type: "string" },
                 },
-                required: ["day", "category", "subniche", "hook", "script", "visual_notes", "cta"],
+                required: ["day", "category", "subniche", "hook", "script", "visual_notes", "cta", "comment_keyword"],
                 additionalProperties: false,
               },
             },
@@ -224,12 +285,13 @@ export async function handleHookStudio(
 
   try {
     const mode = body.mode as Mode;
-    if (!["hooks", "calendar", "competitor"].includes(mode)) return json({ error: "Invalid mode" }, 400);
+    if (!["hooks", "calendar", "competitor", "script"].includes(mode)) return json({ error: "Invalid mode" }, 400);
     const lang: Lang = body.language === "sq" ? "sq" : "en";
     const input = (body.input && typeof body.input === "object") ? body.input as Record<string, unknown> : {};
 
     if (!clean(input.niche, 120)) return json({ error: "niche_required" }, 400);
     if (mode === "competitor" && !clean(input.competitor, 2000)) return json({ error: "competitor_required" }, 400);
+    if (mode === "script" && !clean(input.hook, 300)) return json({ error: "hook_required" }, 400);
 
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { count } = await supabase
