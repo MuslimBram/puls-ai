@@ -50,7 +50,8 @@ export type IntegrationCategory =
   | "analytics_monitoring"
   | "publishing_management"
   | "automation_messaging"
-  | "osint_monitoring";
+  | "osint_monitoring"
+  | "seo_research";
 
 export interface IntegrationCredentialField {
   key: string;
