@@ -48,6 +48,7 @@ import {
   Paintbrush,
   Code,
   Zap,
+  Landmark,
 } from "lucide-react";
 import type { RolePermissions } from "@/hooks/useRolePermissions";
 
@@ -85,6 +86,7 @@ export const ownerNavGroups: NavGroup[] = [
       { href: "/admin/lidhjet", label: "Lidhjet Moderation", icon: Shield },
       { href: "/faqet-facebook", label: "Faqet Facebook", icon: Link2 },
       { href: "/admin/activation", label: "Activation", icon: Activity },
+      { href: "/admin/payment-methods", label: "Payment Methods", icon: Landmark },
       { href: "/admin/integration-hub", label: "Integration Hub", icon: Plug },
       { href: "/deep-analytics", label: "Deep Analytics", icon: PieChart },
       { href: "/saas-health", label: "SaaS Health", icon: Brain },
@@ -104,6 +106,7 @@ export const adminNavGroups: NavGroup[] = [
       { href: "/admin", label: "Admin Panel", icon: ShieldCheck },
       { href: "/admin/lidhjet", label: "Lidhjet Moderation", icon: Shield },
       { href: "/admin/activation", label: "Activation", icon: Activity },
+      { href: "/admin/payment-methods", label: "Payment Methods", icon: Landmark },
       { href: "/admin/integration-hub", label: "Integration Hub", icon: Plug },
       { href: "/deep-analytics", label: "Deep Analytics", icon: PieChart },
       { href: "/saas-health", label: "SaaS Health", icon: Brain },

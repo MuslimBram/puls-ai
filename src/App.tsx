@@ -109,6 +109,7 @@ const HookStudio = lazy(() => import("./pages/HookStudio"));
 const SeoPulse = lazy(() => import("./pages/SeoPulse"));
 const OpenSeoPackage = lazy(() => import("./pages/OpenSeoPackage"));
 const AdsHub = lazy(() => import("./pages/AdsHub"));
+const AdminPaymentMethods = lazy(() => import("./pages/AdminPaymentMethods"));
 const SaaSHealth = lazy(() => import("./pages/SaaSHealth"));
 const ResellerDashboard = lazy(() => import("./pages/ResellerDashboard"));
 const MarketingAutomation = lazy(() => import("./pages/MarketingAutomation"));
@@ -346,6 +347,7 @@ const App = () => (
                 <Route path="/admin/businesses/:businessId/scan-insights" element={<AdminPage><AdminBusinessScanInsights /></AdminPage>} />
                 <Route path="/admin/integration-hub" element={<AdminPage><AdminIntegrationHub /></AdminPage>} />
                 <Route path="/admin/activation" element={<AdminPage><ActivationDashboard /></AdminPage>} />
+                <Route path="/admin/payment-methods" element={<AdminPage><AdminPaymentMethods /></AdminPage>} />
                 <Route path="/deep-analytics" element={<AdminPage><DeepAnalytics /></AdminPage>} />
                 <Route path="/public-api" element={<PermissionPage permission="canConnectChannels"><PublicApi /></PermissionPage>} />
                 <Route path="/marketplace" element={<PermissionPage permission="canConnectChannels"><Marketplace /></PermissionPage>} />

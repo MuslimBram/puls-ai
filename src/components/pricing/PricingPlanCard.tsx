@@ -24,6 +24,7 @@ import { PayPalCheckoutButton } from "@/components/PayPalCheckoutButton";
 import { PaymentChargeNotice, providerChargeAmount } from "@/components/PaymentChargeNotice";
 import { formatCurrency } from "@/lib/currency";
 import { ManualPaymentFlow } from "@/components/ManualPaymentFlow";
+import { PaymentTermsNote } from "@/components/PaymentTermsNote";
 import { useTranslation } from "react-i18next";
 import { isSqLang, variantLabel } from "@/lib/pricingSq";
 
@@ -225,6 +226,7 @@ export const PricingPlanCard = ({
                 />}
               </div>
             )}
+            <PaymentTermsNote />
           </DialogContent>
         </Dialog>
       ) : null}
