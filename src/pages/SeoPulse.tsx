@@ -168,7 +168,6 @@ export default function SeoPulse() {
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-bold">
               <Search className="h-6 w-6 text-primary" /> SEO Pulse
-              <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">{t("seoPulse.free")}</Badge>
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">{t("seoPulse.tagline")}</p>
           </div>

@@ -7,6 +7,7 @@ const sqLabels: Record<string, string> = {
   Business: "Biznesi",
   Settings: "Cilësimet",
   "Third-Party Services": "Shërbimet e palëve të treta",
+  Ads: "Reklamat",
   Main: "Kryesore",
   Account: "Llogaria",
   "Content Studio": "Studio e Përmbajtjes",

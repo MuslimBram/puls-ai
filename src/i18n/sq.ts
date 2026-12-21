@@ -1081,7 +1081,6 @@ export default {
     categories: { educational: "Edukative", storytelling: "Storytelling", "hyper-educational": "Hiper-edukative" },
   },
   seoPulse: {
-    free: "Falas",
     tagline: "Raporti yt javor nga Google Search Console me fjalë të thjeshta: çfarë ndryshoi, cilat kërkime po i humb dhe çfarë të rregullosh këtë javë.",
     notConfigured: "SEO Pulse ende nuk është aktivizuar në këtë instalim të Pulse AI. Administratori duhet të shtojë llogarinë e shërbimit për Search Console (GSC_SERVICE_ACCOUNT_JSON).",
     privacy: "Pulse AI vetëm lexon të dhënat e tua në Search Console (qasje vetëm për lexim). Mund ta heqësh kur të duash te Search Console ose me butonin Shkëput këtu.",
@@ -1150,7 +1149,7 @@ export default {
     pricing: {
       title: "Si funksionon pagesa",
       body: "OpenSEO është shërbim i palës së tretë dhe të faturon drejtpërdrejt. Nuk ka abonim mujor: i paguan OpenSEO-s vetëm atë që përdor. Pulse AI nuk merr asnjë pagesë shtesë për këtë lidhje.",
-      freeTip: "Të duhet vetëm raporti i Search Console për faqen tënde? Është falas te",
+      freeTip: "Të duhet vetëm raporti i Search Console për faqen tënde? Përfshihet në paketën tënde të Pulse AI me",
     },
     connect: {
       title: "Lidh llogarinë tënde OpenSEO",
@@ -1163,5 +1162,21 @@ export default {
       docs: "Dokumentacioni i OpenSEO",
     },
     disclaimer: "OpenSEO ofrohet nga një kompani e pavarur. Për të dhënat që i dërgon vlejnë kushtet dhe politika e privatësisë së saj.",
+  },
+  adsHub: {
+    eyebrow: "Shërbim i palës së tretë",
+    title: "Reklamat",
+    tagline: "Reklamat e tua në Meta (Facebook & Instagram) dhe Google Ads në një vend: shpenzimet, lead-et dhe rezultatet e 30 ditëve të fundit.",
+    connect: {
+      title: "Lidh llogaritë e reklamave",
+      body: "Lidh Meta Ads dhe Google Ads te Lidhjet e kanaleve. Pas kësaj Pulse AI lexon shpenzimet dhe rezultatet dhe i përditëson çdo ditë.",
+      cta: "Hap Lidhjet e kanaleve",
+    },
+    managed: {
+      title: "Reklama të menaxhuara",
+      body: "Do që fushatat t'i drejtojmë ne për ty? Dërgo një kërkesë dhe ekipi i Pulse AI të kontakton me një plan.",
+      cta: "Kërko reklama të menaxhuara",
+    },
+    billing: "Buxheti i reklamave i paguhet drejtpërdrejt Meta-s dhe Google-it sipas kushteve të tyre. Pulse AI nuk shton asgjë mbi shpenzimet e reklamave.",
   },
 } as const;

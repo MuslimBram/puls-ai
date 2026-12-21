@@ -564,7 +564,6 @@ export const UI_SQ: Record<string, string> = {
   "Choose a package": "Zgjidh paketën",
   "Lidhjet (free)": "Lidhjet (falas)",
   "Hook Studio (free)": "Hook Studio (falas)",
-  "SEO Pulse (free)": "SEO Pulse (falas)",
   "Third-Party Services": "Shërbimet e palëve të treta",
   "The account is deleted automatically in": "Llogaria fshihet automatikisht pas",
   "days unless you choose a package.": "ditësh nëse nuk zgjidhni paketë.",

@@ -1081,7 +1081,6 @@ export default {
     categories: { educational: "Educational", storytelling: "Storytelling", "hyper-educational": "Hyper-educational" },
   },
   seoPulse: {
-    free: "Free",
     tagline: "Your weekly Google Search Console report in plain words: what changed, which searches you are missing and what to fix this week.",
     notConfigured: "SEO Pulse is not switched on yet on this Pulse AI installation. The administrator needs to add the Search Console service account (GSC_SERVICE_ACCOUNT_JSON).",
     privacy: "Pulse AI only reads your Search Console data (read-only access). You can remove it at any time in Search Console or with Disconnect here.",
@@ -1150,7 +1149,7 @@ export default {
     pricing: {
       title: "How billing works",
       body: "OpenSEO is a third-party service and bills you directly. There is no monthly subscription: you pay OpenSEO only for what you use. Pulse AI does not charge anything extra for this connection.",
-      freeTip: "Need only your own Search Console report? It is free in",
+      freeTip: "Need only your own Search Console report? It is included in your Pulse AI package with",
     },
     connect: {
       title: "Connect your OpenSEO account",
@@ -1163,5 +1162,21 @@ export default {
       docs: "OpenSEO documentation",
     },
     disclaimer: "OpenSEO is provided by an independent company. Its terms and privacy policy apply to the data you send to it.",
+  },
+  adsHub: {
+    eyebrow: "Third-party service",
+    title: "Ads",
+    tagline: "Your Meta Ads (Facebook & Instagram) and Google Ads in one place: spend, leads and results from the last 30 days.",
+    connect: {
+      title: "Connect your ad accounts",
+      body: "Connect Meta Ads and Google Ads from Connections. Pulse AI then reads spend and results and updates them every day.",
+      cta: "Open Connections",
+    },
+    managed: {
+      title: "Managed ads",
+      body: "Prefer that we run the campaigns for you? Send a request and the Pulse AI team will contact you with a plan.",
+      cta: "Request managed ads",
+    },
+    billing: "Ad budgets are paid directly to Meta and Google under their terms. Pulse AI does not add anything to your ad spend.",
   },
 } as const;
