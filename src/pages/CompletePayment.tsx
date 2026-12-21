@@ -13,6 +13,10 @@ import { useCountryCurrency } from "@/hooks/useCountryCurrency";
 import { FeeDisclosure } from "@/components/FeeDisclosure";
 import { PaymentChargeNotice, providerChargeAmount } from "@/components/PaymentChargeNotice";
 import { ManualPaymentFlow } from "@/components/ManualPaymentFlow";
+import { PaymentTermsNote } from "@/components/PaymentTermsNote";
+import { useManualPayment } from "@/hooks/useManualPayment";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { formatCurrency, formatALL, type SupportedCurrency } from "@/lib/currency";
 import { usePricingSettings } from "@/hooks/usePricingSettings";
 import { cn } from "@/lib/utils";
@@ -99,7 +103,7 @@ const CompletePayment = () => {
   const [selectedPlan, setSelectedPlan] = useState<PlanKey>(initialPlan);
   const [selectedDuration, setSelectedDuration] = useState<string>(initialDuration);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethod | null>(null);
-  const { currency: detectedCurrency, countryCode, isExplicitMatch, setCurrency } = useCountryCurrency();
+  const { currency: detectedCurrency } = useCountryCurrency();
   const [paymentCurrency, setPaymentCurrency] = useState<SupportedCurrency>("EUR");
   const [loading, setLoading] = useState(false);
 
@@ -112,10 +116,22 @@ const CompletePayment = () => {
     }
   }, [requestedPlan, requestedDuration]);
 
-  // Sync geo-detected currency once loaded (country routing active)
+  const { t } = useTranslation();
+  const { getOptions } = useManualPayment();
+  // Lekët paguhen vetëm me transfertë bankare, kur pronari e ka aktivizuar.
+  const lekBank = useQuery({
+    queryKey: ["lek-bank-transfer-enabled"],
+    queryFn: async () => (await getOptions("ALL")).available.some((m) => m.method_type === "bank_transfer_ALL"),
+    staleTime: 5 * 60_000,
+  });
+  const lekPayable = lekBank.data === true;
+
+  // Sync geo-detected currency once loaded (country routing active).
+  // Lekët janë monedha bazë; pa transfertë bankare në lekë, pagesa bëhet në EUR.
   useEffect(() => {
-    if (detectedCurrency) setPaymentCurrency(detectedCurrency);
-  }, [detectedCurrency]);
+    if (!detectedCurrency) return;
+    setPaymentCurrency(detectedCurrency === "ALL" && !lekPayable ? "EUR" : detectedCurrency);
+  }, [detectedCurrency, lekPayable]);
   const [paypalCapturing, setPaypalCapturing] = useState(false);
   const [paypalResult, setPaypalResult] = useState<"success" | "failed" | null>(null);
 
@@ -494,13 +510,13 @@ const CompletePayment = () => {
           </div>
 
 
-          {/* Currency selector — user can override detected currency */}
+          {/* Currency selector — lek is the base; EUR / USD are for paying (lek only by bank transfer) */}
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              Payment Currency{countryCode ? ` (detected: ${countryCode})` : ""}
+              {t("paymentCurrency.label")}
             </p>
             <div className="flex gap-2">
-              {(["ALL", "EUR", "USD"] as SupportedCurrency[]).map((c) => (
+              {((lekPayable ? ["EUR", "USD", "ALL"] : ["EUR", "USD"]) as SupportedCurrency[]).map((c) => (
                 <button
                   key={c}
                   type="button"
@@ -512,14 +528,12 @@ const CompletePayment = () => {
                       : "border-border hover:border-primary/40 text-muted-foreground"
                   )}
                 >
-                  {c}
+                  {c === "ALL" ? t("paymentCurrency.lekBank") : c === "EUR" ? "€ EUR" : "$ USD"}
                 </button>
               ))}
             </div>
-            {!isExplicitMatch && (
-              <p className="text-[11px] text-muted-foreground">
-                Auto-detected from location. You can change this.
-              </p>
+            {!lekPayable && (
+              <p className="text-[11px] text-muted-foreground">{t("paymentCurrency.lekSoon")}</p>
             )}
           </div>
 
@@ -738,6 +752,8 @@ const CompletePayment = () => {
               </p>
             </div>
           )}
+          {!isTrial && <PaymentTermsNote />}
+
           <p className="text-xs text-muted-foreground text-center">
             Every plan includes a personal wallet for withdrawals and top-ups.
           </p>

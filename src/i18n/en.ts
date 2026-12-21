@@ -1179,4 +1179,23 @@ export default {
     },
     billing: "Ad budgets are paid directly to Meta and Google under their terms. Pulse AI does not add anything to your ad spend.",
   },
+  paymentTerms: {
+    title: "Fees, currency and cancellation",
+    currencyTitle: "Currency.",
+    currencyBody: "Pulse AI prices are set in Albanian lek (ALL). Card and PayPal payments are made in euro or US dollars at the amount shown before you pay.",
+    feesTitle: "Fees.",
+    feesBody: "Your bank, card issuer or PayPal may charge a currency conversion or transfer fee. These fees are set by them, not by Pulse AI, and are not refundable by Pulse AI.",
+    cancelTitle: "Cancelling.",
+    cancelBody: "You can cancel your package at any time to stop the next renewal. Cancelling does not by itself refund a payment.",
+    refundTitle: "Refunds.",
+    refundBody: "A refund for the first payment can be requested within 7 days. Each request is reviewed against account usage, so it is not approved automatically. Renewals are not refunded.",
+    refundLink: "Refund & cancellation policy",
+    termsLink: "Payment terms",
+  },
+  paymentCurrency: {
+    label: "Payment currency",
+    base: "Base price: {{amount}}",
+    lekBank: "Lek (bank transfer)",
+    lekSoon: "Payment in lek is by bank transfer only and will be available soon.",
+  },
 } as const;

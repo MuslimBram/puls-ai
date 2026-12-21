@@ -1,7 +1,7 @@
 /**
- * Monedha që vizitori zgjedh për të parë çmimet (Lek / Euro / Dollar).
- * Ruhet në localStorage ("pulse-currency") dhe ndahet mes të gjitha faqeve.
- * Vetëm për shfaqje: pagesa reale vendoset te faqja e pagesës.
+ * Monedha e shfaqjes së çmimeve. Lekët janë monedha bazë e Pulse AI: faqet publike
+ * dhe kartat e paketave tregojnë gjithmonë Lekë. Euro dhe Dollari zgjidhen vetëm te
+ * faqja e pagesës, kur klienti paguan me kartë ose PayPal.
  */
 import { useSyncExternalStore } from "react";
 import { formatCurrency, previewFromEUR, STATIC_FX_PREVIEW, type SupportedCurrency } from "@/lib/currency";
@@ -13,22 +13,10 @@ export const DISPLAY_CURRENCIES: { code: SupportedCurrency; label: string; flag:
   { code: "USD", label: "Dollar", flag: "🇺🇸" },
 ];
 
-function guess(): SupportedCurrency {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    const lang = (navigator.language || "").toLowerCase();
-    if (tz === "Europe/Tirane" || lang.startsWith("sq")) return "ALL";
-    if (tz.startsWith("America/")) return "USD";
-  } catch { /* ignore */ }
-  return "EUR";
-}
-
 function read(): SupportedCurrency {
-  try {
-    const v = localStorage.getItem(KEY);
-    if (v === "ALL" || v === "EUR" || v === "USD") return v;
-  } catch { /* ignore */ }
-  return guess();
+  // Lekët janë monedha bazë; zgjedhja e vjetër e ruajtur nuk përdoret më.
+  try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+  return "ALL";
 }
 
 const listeners = new Set<() => void>();

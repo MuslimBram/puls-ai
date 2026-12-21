@@ -1179,4 +1179,23 @@ export default {
     },
     billing: "Buxheti i reklamave i paguhet drejtpërdrejt Meta-s dhe Google-it sipas kushteve të tyre. Pulse AI nuk shton asgjë mbi shpenzimet e reklamave.",
   },
+  paymentTerms: {
+    title: "Komisionet, monedha dhe anulimi",
+    currencyTitle: "Monedha.",
+    currencyBody: "Çmimet e Pulse AI janë në lekë (ALL). Pagesat me kartë dhe PayPal bëhen në euro ose dollarë, me shumën që shfaqet para se të paguash.",
+    feesTitle: "Komisionet.",
+    feesBody: "Banka jote, lëshuesi i kartës ose PayPal mund të mbajnë komision për konvertimin e valutës ose për transfertën. Këto komisione i vendosin ata, jo Pulse AI, dhe Pulse AI nuk i rimburson.",
+    cancelTitle: "Anulimi.",
+    cancelBody: "Mund ta anulosh paketën kur të duash që të ndalosh rinovimin e radhës. Anulimi vetë nuk e rimburson pagesën.",
+    refundTitle: "Rimbursimi.",
+    refundBody: "Për pagesën e parë mund të kërkosh rimbursim brenda 7 ditëve. Çdo kërkesë shqyrtohet sipas përdorimit të llogarisë, ndaj nuk miratohet automatikisht. Rinovimet nuk rimbursohen.",
+    refundLink: "Politika e rimbursimit dhe anulimit",
+    termsLink: "Kushtet e pagesës",
+  },
+  paymentCurrency: {
+    label: "Monedha e pagesës",
+    base: "Çmimi bazë: {{amount}}",
+    lekBank: "Lekë (transfertë bankare)",
+    lekSoon: "Pagesa në lekë bëhet vetëm me transfertë bankare dhe do të jetë e disponueshme së shpejti.",
+  },
 } as const;
