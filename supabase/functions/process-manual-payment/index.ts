@@ -85,6 +85,58 @@ function recommendMethod(currency: string, country?: string): string[] {
   return ["paypal", "payoneer_EUR", "bank_transfer_EUR"];
 }
 
+// Sends one email to every owner (super_admin) and admin when a customer marks
+// a manual payment as paid. Uses Resend; does nothing without RESEND_API_KEY.
+async function emailAdminsAboutPayment(sb: ReturnType<typeof createClient>, paymentId: string) {
+  const key = Deno.env.get("RESEND_API_KEY");
+  if (!key) {
+    console.warn("[manual-payment] RESEND_API_KEY not set; admin email skipped");
+    return;
+  }
+  const { data: mp } = await sb
+    .from("manual_payments")
+    .select("reference_id,plan_key,package_type,payment_method,charged_amount,charged_currency,user_id")
+    .eq("id", paymentId)
+    .maybeSingle();
+  if (!mp) return;
+  const { data: roles } = await sb.from("user_roles").select("user_id").in("role", ["admin", "super_admin"]);
+  const ids = [...new Set((roles ?? []).map((r: { user_id: string }) => r.user_id))];
+  const emails: string[] = [];
+  for (const id of ids) {
+    const { data } = await sb.auth.admin.getUserById(id);
+    if (data?.user?.email) emails.push(data.user.email);
+  }
+  if (!emails.length) return;
+  const { data: payer } = await sb.auth.admin.getUserById(mp.user_id);
+  const site = Deno.env.get("PUBLIC_SITE_URL") || "https://pulse-bos.com";
+  const fromDomain = Deno.env.get("EMAIL_FROM_DOMAIN") || Deno.env.get("EMAIL_SENDER_DOMAIN") || "pulse-bos.com";
+  const amount = `${mp.charged_amount} ${mp.charged_currency}`;
+  const esc = (v: unknown) => String(v ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]!));
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: `Pulse AI <noreply@${fromDomain}>`,
+      to: emails,
+      subject: `Pagesë e re për t'u konfirmuar: ${mp.reference_id} (${amount})`,
+      html: `<div style="font-family:sans-serif;line-height:1.5">
+        <h2>Pagesë e re manuale</h2>
+        <p>Një klient shënoi se e ka kryer pagesën. Kontrollo bankën dhe konfirmoje.</p>
+        <table>
+          <tr><td><b>Referenca:</b></td><td>${esc(mp.reference_id)}</td></tr>
+          <tr><td><b>Klienti:</b></td><td>${esc(payer?.user?.email)}</td></tr>
+          <tr><td><b>Paketa:</b></td><td>${esc(mp.plan_key)} (${esc(mp.package_type)})</td></tr>
+          <tr><td><b>Shuma:</b></td><td>${esc(amount)}</td></tr>
+          <tr><td><b>Mënyra:</b></td><td>${esc(mp.payment_method)}</td></tr>
+        </table>
+        <p><a href="${site}/admin/payments">Hap Pagesat manuale →</a></p>
+        <hr><p style="color:#666;font-size:12px">New manual payment ${esc(mp.reference_id)} (${esc(amount)}) is waiting for confirmation.</p>
+      </div>`,
+    }),
+  });
+  if (!res.ok) console.error("[manual-payment] Resend error", res.status, await res.text());
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: getCors(req) });
 
@@ -102,7 +154,14 @@ serve(async (req) => {
     if (ue || !user) return json(req, { error: "Unauthorized" }, 401);
 
     const url = new URL(req.url);
-    const action = url.searchParams.get("action") || (req.method === "GET" ? "get_options" : "create");
+    // The web app calls this with supabase.functions.invoke, which sends the
+    // action in the JSON body, not the query string. Read the body once and
+    // accept the action from either place.
+    let reqBody: Record<string, any> = {};
+    if (req.method === "POST") {
+      try { reqBody = await req.json(); } catch { reqBody = {}; }
+    }
+    const action = url.searchParams.get("action") || reqBody.action || (req.method === "GET" ? "get_options" : "create");
 
     // ─────────────────────────────────────────────────────────── get_options ──
     if (action === "get_options") {
@@ -137,7 +196,7 @@ serve(async (req) => {
 
     // ──────────────────────────────────────────────────────────────── create ──
     if (action === "create") {
-      const body = await req.json();
+      const body = reqBody;
       const {
         plan_key,
         package_type = "monthly",
@@ -213,7 +272,7 @@ serve(async (req) => {
 
     // ──────────────────────────────────────────────────────────────── submit ──
     if (action === "submit") {
-      const { payment_id } = await req.json();
+      const { payment_id } = reqBody;
       if (!payment_id) return json(req, { error: "payment_id required" }, 400);
 
       const { data: mp, error: mpReadError } = await sb
@@ -234,6 +293,14 @@ serve(async (req) => {
         .eq("id", payment_id);
       if (submitError) throw new Error(`manual_payments submit failed: ${submitError.message}`);
 
+      // Best-effort email to Pulse AI owners and admins. The in-app notification
+      // is created by the trg_notify_admin_payment trigger. Never blocks the submit.
+      try {
+        await emailAdminsAboutPayment(sb, payment_id);
+      } catch (e) {
+        console.error("[manual-payment] admin email failed", e instanceof Error ? e.message : e);
+      }
+
       return json(req, {
         success: true,
         reference_id: mp.reference_id,
@@ -244,7 +311,7 @@ serve(async (req) => {
 
     // ────────────────────────────────────────────────────────── admin_verify ──
     if (action === "admin_verify") {
-      const { payment_id, approve, rejection_reason, admin_note } = await req.json();
+      const { payment_id, approve, rejection_reason, admin_note } = reqBody;
 
       const { data: role, error: roleError } = await sb
         .from("user_roles")
