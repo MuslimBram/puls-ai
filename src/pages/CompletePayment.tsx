@@ -174,6 +174,12 @@ const CompletePayment = () => {
   }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const currentTier = PLAN_TIERS.find((t) => t.key === selectedPlan);
+  const currentPlanRow = (dbPlans || []).find((p) => p.plan_key === selectedPlan) as unknown as Record<string, unknown> | undefined;
+  const usageLimits = currentPlanRow ? {
+    aiRepliesPerDay: Number(currentPlanRow.ai_replies_per_day_limit ?? -1),
+    imagesPerDay: Number(currentPlanRow.daily_image_limit ?? -1),
+    videosPerDay: Number(currentPlanRow.daily_video_limit ?? -1),
+  } : undefined;
   const currentDuration = DURATION_OPTIONS.find((d) => d.key === selectedDuration);
   const basePrice = currentTier?.basePrice ?? 49;  // ALL price for plan picker display
   const isTrial = selectedDuration === "trial";
@@ -752,7 +758,7 @@ const CompletePayment = () => {
               </p>
             </div>
           )}
-          {!isTrial && <PaymentTermsNote />}
+          {!isTrial && <PaymentTermsNote limits={usageLimits} planName={currentTier?.name} />}
 
           <p className="text-xs text-muted-foreground text-center">
             Every plan includes a personal wallet for withdrawals and top-ups.
