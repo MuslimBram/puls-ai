@@ -103,12 +103,14 @@ export default function RefundPolicy() {
                   "Kërkesat e paraqitura pas afatit 7-ditor nuk pranohen nga rrjedha standarde.",
                   "Kërkesat që tejkalojnë pragjet aktive të përdorimit mund të bllokohen.",
                   "Pagesat ndaj platformave të palëve të treta nuk rimbursohen nga Pulse AI.",
+                  "Kostot që Pulse AI u paguan ofruesve për përdorimin e paketës suaj (AI, imazhe, video, mesazhe) shpenzohen pas blerjes dhe nuk kthehen; ato zbriten nga çdo rimbursim i miratuar.",
                 ]
               : [
                   "Renewals and payments after the first payment are not eligible for the standard refund flow.",
                   "Requests submitted after the 7-day window are not accepted by the standard flow.",
                   "Requests that exceed the active usage thresholds may be blocked.",
                   "Payments to third-party platforms are not refundable by Pulse AI.",
+                  "The costs Pulse AI pays providers for your package's usage (AI, images, video, messages) are spent after purchase and are not refunded; they are deducted from any approved refund.",
                 ]).map((item) => <li key={item}>{item}</li>)}
           </ul>
         </InfoCard>

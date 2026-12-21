@@ -49,6 +49,7 @@ export default function TermsAndPayments() {
   const transparencyRows = isSq
     ? [
         ["Abonimi Pulse AI — pagesa e parë", "Pulse AI", "Kërkesë brenda 7 ditëve, subjekt shqyrtimi"],
+        ["Kostot e përdorimit të paketës (AI, imazhe, video, mesazhe) që paguan Pulse AI", "Pulse AI", "Nuk kthehen pas blerjes"],
         ["Rinovimet e abonimit Pulse AI", "Pulse AI", "Jashtë rrjedhës standarde të rimbursimit"],
         ["Buxhetet e reklamave", "Ofruesi i reklamave", "Jo nga Pulse AI"],
         ["Mesazhe / SMS / telefonia", "Ofruesi i kanalit", "Jo nga Pulse AI"],
@@ -56,6 +57,7 @@ export default function TermsAndPayments() {
       ]
     : [
         ["Pulse AI subscription — first payment", "Pulse AI", "Request within 7 days, subject to review"],
+        ["Package usage costs Pulse AI pays (AI, images, video, messages)", "Pulse AI", "Not refunded after purchase"],
         ["Pulse AI subscription renewals", "Pulse AI", "Outside the standard refund flow"],
         ["Advertising budgets", "Advertising provider", "Not refundable by Pulse AI"],
         ["Messaging / SMS / telephony", "Channel provider", "Not refundable by Pulse AI"],
@@ -97,8 +99,8 @@ export default function TermsAndPayments() {
         <div className="mt-4 space-y-4">
           <InfoCard title={isSq ? "A — Abonimi Pulse AI" : "A — Pulse AI subscription"}>
             {isSq
-              ? "Pagesa për akses në platformën Pulse AI. Detajet dhe çmimet aktuale të planeve shfaqen në "
-              : "Payment for access to the Pulse AI platform. Current plan details and prices are shown on the "}
+              ? "Pagesa për akses në platformën Pulse AI. Një pjesë e saj mbulon kostot që Pulse AI u paguan çdo muaj ofruesve (AI, imazhe, video, mesazhe) për përdorimin e paketës; këto kosto shpenzohen pas blerjes dhe nuk kthehen. Detajet dhe çmimet aktuale të planeve shfaqen në "
+              : "Payment for access to the Pulse AI platform. Part of it covers what Pulse AI pays providers each month (AI, images, video, messages) for the package's usage; these costs are spent after purchase and are not refunded. Current plan details and prices are shown on the "}
             <Link to={localizedPath("/pricing")} className="text-primary underline">
               {isSq ? "faqen e Çmimeve" : "Pricing page"}
             </Link>
