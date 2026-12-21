@@ -4,6 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
 import { decryptIfNeeded } from "../_shared/token-utils.ts";
+import { completeEmbeddedSignup, embeddedSignupConfig } from "../_shared/whatsapp-embedded.ts";
 
 const ALLOW_ANY_ORIGIN = false;
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: ALLOW_ANY_ORIGIN });
@@ -32,6 +33,13 @@ serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+    // WhatsApp Embedded Signup ("connect with one click") lives here because the
+    // project is at its edge-function limit.
+    if (body.action === "embedded_config") {
+      return new Response(JSON.stringify(embeddedSignupConfig()), {
+        headers: { ...getCors(req), "Content-Type": "application/json" },
+      });
+    }
     const workspaceId = String(body.workspace_id || "");
     const { channel_id, to, test_message } = body;
     if (!workspaceId) {
@@ -47,6 +55,19 @@ serve(async (req) => {
     if (!member && !owned) {
       return new Response(JSON.stringify({ error: "Forbidden: not a workspace member" }), {
         status: 403, headers: { ...getCors(req), "Content-Type": "application/json" },
+      });
+    }
+
+    if (body.action === "embedded_complete") {
+      const businessId = String(body.business_id || "");
+      if (!businessId) {
+        return new Response(JSON.stringify({ ok: false, error: "business_id is required" }), {
+          status: 400, headers: { ...getCors(req), "Content-Type": "application/json" },
+        });
+      }
+      const result = await completeEmbeddedSignup(supabase, { userId: user.id, workspaceId, businessId, body });
+      return new Response(JSON.stringify(result.body), {
+        status: result.status, headers: { ...getCors(req), "Content-Type": "application/json" },
       });
     }
 
