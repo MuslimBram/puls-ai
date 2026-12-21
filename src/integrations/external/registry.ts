@@ -143,6 +143,24 @@ export const EXTERNAL_INTEGRATIONS: IntegrationDefinition[] = [
     helpLabel: "Get your ManyChat API key",
   },
 
+  // ── SEO & AI Search ──
+  {
+    key: "openseo",
+    name: "OpenSEO",
+    category: "seo_research",
+    description: "Open-source, pay-as-you-go SEO suite: keyword research, rank tracking, backlinks, site audits and AI search visibility.",
+    icon: "Search",
+    credentialFields: [
+      { key: "api_key", label: "API Key", type: "password", placeholder: "oseo_...", required: true },
+    ],
+    defaultConfig: { billing: "pay_as_you_go" },
+    minPlan: "standard",
+    rateLimitPerHour: 60,
+    minScanIntervalMinutes: 30,
+    helpUrl: "https://openseo.so/docs/mcp",
+    helpLabel: "Get your OpenSEO API key",
+  },
+
   // ── OSINT Monitoring ──
   {
     key: "osint_monitor",
@@ -168,4 +186,5 @@ export const CATEGORY_LABELS: Record<string, string> = {
   publishing_management: "Publishing & Management",
   automation_messaging: "Automation & Messaging",
   osint_monitoring: "Investigative / OSINT",
+  seo_research: "SEO & AI Search",
 };

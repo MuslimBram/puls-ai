@@ -106,6 +106,8 @@ const FinancialIntelligence = lazy(() => import("./pages/FinancialIntelligence")
 const LidhjetPublic = lazy(() => import("./pages/LidhjetPublic"));
 const HookStudioPublic = lazy(() => import("./pages/HookStudioPublic"));
 const HookStudio = lazy(() => import("./pages/HookStudio"));
+const SeoPulse = lazy(() => import("./pages/SeoPulse"));
+const OpenSeoPackage = lazy(() => import("./pages/OpenSeoPackage"));
 const SaaSHealth = lazy(() => import("./pages/SaaSHealth"));
 const ResellerDashboard = lazy(() => import("./pages/ResellerDashboard"));
 const MarketingAutomation = lazy(() => import("./pages/MarketingAutomation"));
@@ -334,6 +336,8 @@ const App = () => (
                 <Route path="/admin/lidhjet" element={<AdminPage><LidhjetAdminModeration /></AdminPage>} />
                 <Route path="/lidhjet" element={<ProtectedPage><LidhjetOverview /></ProtectedPage>} />
                 <Route path="/hook-studio" element={<ProtectedPage><HookStudio /></ProtectedPage>} />
+                <Route path="/seo-pulse" element={<ProtectedPage><SeoPulse /></ProtectedPage>} />
+                <Route path="/openseo" element={<ProtectedPage><OpenSeoPackage /></ProtectedPage>} />
                 <Route path="/lidhjet/onboarding" element={<ProtectedPage><LidhjetOnboarding /></ProtectedPage>} />
                 <Route path="/lidhjet/feed" element={<ProtectedPage><LidhjetFeed /></ProtectedPage>} />
                 <Route path="/lidhjet/interests" element={<ProtectedPage><LidhjetInterests /></ProtectedPage>} />

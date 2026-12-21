@@ -5,6 +5,7 @@ import { buildCorsHeaders } from "../_shared/security-headers.ts";
 import { getServiceKey } from "../_shared/admin-client.ts";
 import { firecrawlScrape } from "../_shared/firecrawl.ts";
 import { routerChatCompletion } from "../_shared/router-chat-compat.ts";
+import { handleSeoPulse } from "./seo-pulse.ts";
 
 const ALLOW_ANY_ORIGIN = false;
 const getCors = (req: Request) => buildCorsHeaders(req, { allowAnyOrigin: ALLOW_ANY_ORIGIN });
@@ -13,9 +14,6 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: getCors(req) });
 
   try {
-    const FIRECRAWL_API_KEY = Deno.env.get("FIRECRAWL_API_KEY");
-    if (!FIRECRAWL_API_KEY) throw new Error("Firecrawl connector not configured");
-
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       getServiceKey() ?? ""
@@ -28,7 +26,21 @@ serve(async (req) => {
     const userId = userData.user?.id;
     if (!userId) throw new Error("Not authenticated");
 
-    const { url, business_id } = await req.json();
+    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+
+    // SEO Pulse (free weekly Search Console report): body.action = "gsc_*".
+    if (typeof body.action === "string" && body.action.startsWith("gsc_")) {
+      const result = await handleSeoPulse(body, userId, supabase);
+      return new Response(JSON.stringify(result.body), {
+        status: result.status,
+        headers: { ...getCors(req), "Content-Type": "application/json" },
+      });
+    }
+
+    const FIRECRAWL_API_KEY = Deno.env.get("FIRECRAWL_API_KEY");
+    if (!FIRECRAWL_API_KEY) throw new Error("Firecrawl connector not configured");
+
+    const { url, business_id } = body as { url?: string; business_id?: string };
     if (!url) throw new Error("URL is required");
 
     let formattedUrl = url.trim();

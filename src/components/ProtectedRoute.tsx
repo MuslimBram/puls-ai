@@ -76,6 +76,7 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
     ["/complete-payment", "/subscription", "/pricing", "/session-security", "/partner"].includes(path) ||
     path.startsWith("/lidhjet") ||
     path.startsWith("/hook-studio") ||
+    path.startsWith("/seo-pulse") ||
     (isPlatformAdmin && path.startsWith("/admin"));
 
   let accessEnded = false;
@@ -119,6 +120,9 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
               </Button>
               <Button variant="outline" onClick={() => (window.location.href = "/hook-studio")}>
                 {tr("Hook Studio (free)")}
+              </Button>
+              <Button variant="outline" onClick={() => (window.location.href = "/seo-pulse")}>
+                {tr("SEO Pulse (free)")}
               </Button>
             </div>
           </div>
