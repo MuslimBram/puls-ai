@@ -1181,6 +1181,8 @@ export default {
   },
   paymentTerms: {
     title: "Anulimi dhe rimbursimi",
+    usageTitle: "Kostot e përdorimit.",
+    usageBody: "Një pjesë e çmimit të çdo pakete mbulon atë që Pulse AI u paguan çdo muaj ofruesve për përdorimin tënd (AI, imazhe, video, mesazhe). Pasi blihet paketa, këto kosto shpenzohen dhe nuk kthehen.",
     cancelTitle: "Anulimi.",
     cancelBody: "Mund ta anulosh paketën kur të duash që të ndalosh rinovimin e radhës. Anulimi vetë nuk e rimburson pagesën.",
     refundTitle: "Rimbursimi.",

@@ -158,6 +158,10 @@ export const PricingPlanCard = ({
           <div className="rounded-xl border border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground">
             <p><span className="font-medium text-foreground">{L("Mbështetja:", "Support:")}</span> {plan.support}</p>
             <p className="mt-1">{L("Kufijtë ditorë rinisen çdo 24 orë · nuk mblidhen", "Daily quotas reset every 24h · no accumulation")}</p>
+            <p className="mt-1">{L(
+              "Një pjesë e çmimit mbulon kostot që Pulse AI u paguan çdo muaj ofruesve (AI, imazhe, video, mesazhe) për përdorimin e kësaj pakete. Këto kosto shpenzohen pas blerjes dhe nuk kthehen.",
+              "Part of the price covers the costs Pulse AI pays providers each month (AI, images, video, messages) for this package's usage. These costs are spent after purchase and are not refunded.",
+            )}</p>
           </div>
 
           <Button

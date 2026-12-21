@@ -11,6 +11,7 @@ export function PaymentTermsNote() {
         <Info className="h-4 w-4 text-primary" /> {t("paymentTerms.title")}
       </p>
       <div className="space-y-2 text-muted-foreground">
+        <p><span className="font-medium text-foreground">{t("paymentTerms.usageTitle")}</span> {t("paymentTerms.usageBody")}</p>
         <p><span className="font-medium text-foreground">{t("paymentTerms.cancelTitle")}</span> {t("paymentTerms.cancelBody")}</p>
         <p><span className="font-medium text-foreground">{t("paymentTerms.refundTitle")}</span> {t("paymentTerms.refundBody")}</p>
       </div>

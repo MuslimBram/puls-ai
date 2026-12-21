@@ -1181,6 +1181,8 @@ export default {
   },
   paymentTerms: {
     title: "Cancellation and refunds",
+    usageTitle: "Usage costs.",
+    usageBody: "Part of every package price covers what Pulse AI pays providers each month for your usage (AI, images, video, messages). Once the package is bought these costs are spent and are not refunded.",
     cancelTitle: "Cancelling.",
     cancelBody: "You can cancel your package at any time to stop the next renewal. Cancelling does not by itself refund a payment.",
     refundTitle: "Refunds.",
