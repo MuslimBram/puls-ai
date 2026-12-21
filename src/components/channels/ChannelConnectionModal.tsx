@@ -25,6 +25,7 @@ import type { BusinessProfileRecord } from "@/hooks/useBusinessProfile"; // R111
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { WhatsAppEmbeddedSignup } from "@/components/channels/WhatsAppEmbeddedSignup";
 
 interface ChannelConnectionModalProps {
   open: boolean;
@@ -471,6 +472,16 @@ export const ChannelConnectionModal: React.FC<ChannelConnectionModalProps> = ({
                 </Button>
                 <p className="text-center text-xs text-muted-foreground">ose vendosni tokenat me dorë më poshtë</p>
               </div>
+            )}
+
+            {channel.id === "whatsapp" && (
+              <WhatsAppEmbeddedSignup
+                workspaceId={workspace?.id}
+                businessId={selectedBusinessId || (authorizedBusinesses?.length === 1 ? authorizedBusinesses[0].id : null)}
+                channelName={channel.name}
+                isNewChannel={!isUpgrade}
+                onConnected={() => setStep("done")}
+              />
             )}
 
             {channel.credential_fields.map((field: any) => (
