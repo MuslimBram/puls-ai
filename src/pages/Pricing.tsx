@@ -196,7 +196,7 @@ const Pricing = () => {
 
                 <PricingDurationSelector value={packageType} onChange={setPackageType} />
                 <p className="text-xs text-muted-foreground">
-                  Hapi tjetër: zgjidh paketën; më pas zgjidh ALL, EUR ose USD dhe mënyrën e pagesës.
+                  {L("Hapi tjetër: zgjidh paketën; më pas paguaj në € ose $, ose në lekë me transfertë bankare.", "Next step: choose a package; then pay in € or $, or in lek by bank transfer.")}
                 </p>
 
                 <div className="grid gap-3 sm:grid-cols-3">

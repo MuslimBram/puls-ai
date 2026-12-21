@@ -267,6 +267,7 @@ export const UI_SQ: Record<string, string> = {
   "No charge · Admin access": "Pa pagesë · Qasje admini",
   "Downgrade scheduled": "Ulja e paketës është planifikuar",
   "Change commitment term": "Ndrysho afatin e angazhimit",
+  "Next step: choose a package; then pay in € or $, or in lek by bank transfer.": "Hapi tjetër: zgjidh paketën; më pas paguaj në € ose $, ose në lekë me transfertë bankare.",
   "Plan expires": "Paketa skadon",
   "Commitment": "Angazhimi",
   "Compare all plans": "Krahaso të gjitha paketat",

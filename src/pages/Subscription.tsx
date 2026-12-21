@@ -194,7 +194,7 @@ const Subscription = () => {
               <p className="mb-3 text-sm font-medium text-foreground">{tr("Change commitment term")}</p>
               <PricingDurationSelector value={packageType} onChange={setPackageType} />
               <p className="mt-3 text-xs text-muted-foreground">
-                Hapi tjetër: zgjidh paketën; pastaj do të zgjedhësh ALL, EUR ose USD dhe një mënyrë pagese të disponueshme.
+                {tr("Next step: choose a package; then pay in € or $, or in lek by bank transfer.")}
               </p>
             </div>
 

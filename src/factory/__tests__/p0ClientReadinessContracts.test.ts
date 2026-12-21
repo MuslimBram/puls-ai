@@ -98,7 +98,7 @@ describe("P0 client-readiness contracts", () => {
     expect(pricing).toContain("/complete-payment?plan=");
     expect(duration).toContain('direction="reverse"');
     expect(payment).toContain('searchParams.get("packageType")');
-    expect(payment).toContain('["ALL", "EUR", "USD"]');
+    expect(payment).toContain('lekPayable ? ["EUR", "USD", "ALL"] : ["EUR", "USD"]');
     expect(adminPricing).toContain("Monthly (EUR)");
     expect(adminPricing).toContain("Monthly (USD)");
     expect(adminRoleManager).toContain("approve_admin_role");
