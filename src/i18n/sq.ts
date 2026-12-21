@@ -1125,6 +1125,7 @@ export default {
     },
     errors: {
       not_configured: "SEO Pulse ende nuk është aktivizuar. Kontakto administratorin.",
+      api_disabled: "Google Search Console API ende nuk është aktivizuar për Pulse AI. Administratori duhet ta aktivizojë te Google Cloud.",
       no_access: "Pulse AI ende nuk e sheh këtë faqe. Shto email-in nga hapi 2 si përdorues te Search Console dhe provo sërish.",
       site_not_found: "Kjo faqe nuk u gjet te Search Console.",
       invalid_site: "Shkruaj një faqe të vlefshme, p.sh. shembull.com.",

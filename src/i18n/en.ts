@@ -1125,6 +1125,7 @@ export default {
     },
     errors: {
       not_configured: "SEO Pulse is not switched on yet. Please contact the administrator.",
+      api_disabled: "The Google Search Console API is not enabled for Pulse AI yet. The administrator needs to enable it in Google Cloud.",
       no_access: "Pulse AI cannot see this site yet. Add the email from step 2 as a user in Search Console and try again.",
       site_not_found: "This site was not found in Search Console.",
       invalid_site: "Enter a valid website, for example example.com.",

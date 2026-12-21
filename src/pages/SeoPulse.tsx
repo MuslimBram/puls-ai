@@ -41,7 +41,7 @@ type ReportRow = { id: string; site_url: string; week_start: string; language: s
 type Site = { site_url: string; verified_at: string | null };
 
 const KNOWN_ERRORS = [
-  "not_configured", "no_access", "site_not_found", "invalid_site", "not_connected", "google_auth_failed", "google_error",
+  "not_configured", "api_disabled", "no_access", "site_not_found", "invalid_site", "not_connected", "google_auth_failed", "google_error",
 ];
 const db = () => supabase as unknown as SupabaseClient;
 

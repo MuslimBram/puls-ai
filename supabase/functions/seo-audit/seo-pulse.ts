@@ -64,7 +64,13 @@ async function gsc<T>(token: string, path: string, body?: unknown): Promise<T> {
     headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 403 || res.status === 401) throw new PulseError("no_access", 403);
+  if (res.status === 403 || res.status === 401) {
+    const err = await res.json().catch(() => ({})) as { error?: { message?: string; errors?: Array<{ reason?: string }>; details?: Array<{ reason?: string }> } };
+    const reasons = [...(err.error?.errors ?? []), ...(err.error?.details ?? [])].map((e) => e.reason ?? "");
+    console.error("seo-pulse google 403:", reasons.join(","), (err.error?.message ?? "").slice(0, 200));
+    if (reasons.some((r) => r === "accessNotConfigured" || r === "SERVICE_DISABLED")) throw new PulseError("api_disabled", 503);
+    throw new PulseError("no_access", 403);
+  }
   if (res.status === 404) throw new PulseError("site_not_found", 404);
   if (!res.ok) throw new PulseError("google_error", 502);
   return await res.json() as T;
